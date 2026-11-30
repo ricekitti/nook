@@ -223,7 +223,7 @@ final class VolumeSource {
     }
 
     /// Show the popup now (used by the volume keys, so it appears even at 0% or 100%).
-    func show() { if ready { let (v, m) = current(); onChange?(v, m) } }
+    func show() { if ready { let (v, m) = current(); last = (v, m); onChange?(v, m) } }
 
     func current() -> (Float, Bool) {
         var v = Float32(0); var size = UInt32(MemoryLayout<Float32>.size)
@@ -261,6 +261,8 @@ final class VolumeSource {
         }
         blocks.removeAll()
         device = dev
+        quietUntil = Date().addingTimeInterval(1.5)   // a new device settles its volume on its own
+        last = current()
         for sel in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute] {
             var pa = Self.addr(sel)
             let b: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
@@ -271,9 +273,16 @@ final class VolumeSource {
         }
     }
 
+    private var last: (Float, Bool)?
+    private var quietUntil = Date.distantPast
+
+    /// Only a real change in level or mute shows the popup. macOS and Bluetooth headphones
+    /// re-announce the same volume when playback starts, a device wakes or the output switches.
     private func fire() {
-        guard ready else { return }
         let (v, m) = current()
+        defer { last = (v, m) }
+        guard ready, Date() > quietUntil, let (lv, lm) = last else { return }
+        guard abs(v - lv) > 0.004 || m != lm else { return }
         onChange?(v, m)
     }
 }

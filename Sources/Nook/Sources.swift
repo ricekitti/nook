@@ -202,19 +202,28 @@ final class VolumeSource {
         AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
+    private var blocks: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
+
     func start() {
-        var a = Self.addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &device)
-        for sel in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute] {
-            var pa = Self.addr(sel)
-            AudioObjectAddPropertyListenerBlock(device, &pa, DispatchQueue.main) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.fire() }
-            }
+        rebind(Self.defaultDevice())
+        // follow the output when it changes (headphones, AirPods, a display's speakers...)
+        var da = Self.addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &da, DispatchQueue.main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.rebind(Self.defaultDevice()) }
         }
         // ignore the initial settle
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.ready = true }
     }
+
+    private static func defaultDevice() -> AudioObjectID {
+        var a = addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal)
+        var d = AudioObjectID(0); var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &d)
+        return d
+    }
+
+    /// Show the popup now (used by the volume keys, so it appears even at 0% or 100%).
+    func show() { if ready { let (v, m) = current(); onChange?(v, m) } }
 
     func current() -> (Float, Bool) {
         var v = Float32(0); var size = UInt32(MemoryLayout<Float32>.size)
@@ -245,12 +254,20 @@ final class VolumeSource {
     }
 
     private func rebind(_ dev: AudioObjectID) {
+        guard dev != device || blocks.isEmpty else { return }
+        for (sel, b) in blocks {
+            var pa = Self.addr(sel)
+            AudioObjectRemovePropertyListenerBlock(device, &pa, DispatchQueue.main, b)
+        }
+        blocks.removeAll()
         device = dev
         for sel in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute] {
             var pa = Self.addr(sel)
-            AudioObjectAddPropertyListenerBlock(device, &pa, DispatchQueue.main) { [weak self] _, _ in
+            let b: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.fire() }
             }
+            AudioObjectAddPropertyListenerBlock(device, &pa, DispatchQueue.main, b)
+            blocks.append((sel, b))
         }
     }
 

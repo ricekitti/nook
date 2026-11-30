@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.model.flash(.sound(v, muted, sym), for: self.prefs.soundDuration)
         }
         volume.start()
+        keys.onSound = { [weak self] in self?.volume.show() }
 
         // Brightness popup: from the brightness keys when Nook handles them. The polled change
         // is only a fallback (no Accessibility access), and it ignores the small gradual steps

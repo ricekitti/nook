@@ -221,7 +221,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.haptic(.alignment)
                     return nil
                 }
-                self.setExpanded(true); return nil
+                if self.prefs.allowExpand { self.setExpanded(true); return nil }
+                // no big view: clicking the artwork side brings up the music app
+                if self.model.showsMedia, let t = self.model.track {
+                    let id = t.app == "Spotify" ? "com.spotify.client" : "com.apple.Music"
+                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                    }
+                    self.haptic(.alignment)
+                }
+                return nil
             }
             return e
         } as Any)
@@ -263,6 +272,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func wirePrefs() {
         prefs.$calHideAllDay.dropFirst().sink { _ in DispatchQueue.main.async { CalendarSource.shared.reload() } }.store(in: &bag)
+        // menu bar manager follows its settings
+        for pub in [prefs.$mbOn, prefs.$mbHotkey] {
+            pub.dropFirst().sink { _ in DispatchQueue.main.async { MenuBarManager.shared.apply() } }.store(in: &bag)
+        }
+        MenuBarManager.shared.apply()
         prefs.$liveWaveform.sink { v in LiveAudio.shared.setEnabled(v) }.store(in: &bag)
         prefs.$hideFromCapture.sink { [weak self] v in self?.panel.sharingType = v ? .none : .readOnly }.store(in: &bag)
         prefs.$forceSimulatedNotch.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.position() } }.store(in: &bag)
@@ -312,8 +326,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func islandRect(pad: CGFloat) -> NSRect {
         let s = screen, o = model.outerSize
-        return NSRect(x: s.frame.midX - o.width / 2 - pad, y: s.frame.maxY - o.height - pad,
-                      width: o.width + pad * 2, height: o.height + pad + 1)
+        // include the gap above a floating island so the pointer can reach it from the top edge
+        let h = o.height + model.gap
+        return NSRect(x: s.frame.midX - o.width / 2 - pad, y: s.frame.maxY - h - pad,
+                      width: o.width + pad * 2, height: h + pad + 1)
     }
     func mouseInIsland(pad: CGFloat) -> Bool { islandRect(pad: pad).contains(NSEvent.mouseLocation) }
 
@@ -321,6 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         frame += 1
         if frame % 30 == 0 { model.battery = battery.level; model.charging = battery.charging; checkFullscreen(); refreshMediaVisibility(); CalendarSource.shared.checkAlerts() }
         if frame % 60 == 0 { hourlyChime() }
+        if frame % 3 == 0 { MenuBarManager.shared.tick() }
         if prefs.naturalMovement {
             let target: CGFloat = model.hovering ? max(-6, min(6, (NSEvent.mouseLocation.x - screen.frame.midX) * 0.04)) : 0
             if abs(target - model.nudge) > 0.2 { model.nudge += (target - model.nudge) * 0.2 }
@@ -383,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func setExpanded(_ e: Bool) {
         guard model.expanded != e else { return }
+        if e && !prefs.allowExpand { return }
         if e { media.poll(); model.battery = battery.level; model.charging = battery.charging }
         model.expanded = e
         if e { haptic(.generic) }
@@ -422,45 +440,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Test Sound HUD", action: #selector(testSound), keyEquivalent: "")
-        menu.addItem(withTitle: "Test Display HUD", action: #selector(testDisplay), keyEquivalent: "")
-        menu.addItem(withTitle: "Test Charging", action: #selector(testCharge), keyEquivalent: "")
-        menu.addItem(withTitle: "Test Connectivity", action: #selector(testBT), keyEquivalent: "")
-        menu.addItem(withTitle: "Test Calendar", action: #selector(testCal), keyEquivalent: "")
-        menu.addItem(withTitle: "Test Focus", action: #selector(testFocus), keyEquivalent: "")
-        menu.addItem(withTitle: "Test Unlock", action: #selector(testUnlock), keyEquivalent: "")
-        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Nook", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
-        status.menu = menu
+        // the capsule's click is handled by the menu bar manager (left: reveal hidden icons, right: this menu)
+        MenuBarManager.shared.nookMenu = menu
+        // an earlier version switched this icon off and macOS remembers that, so always switch it on
+        status.isVisible = true
+        // Nook's capsule is also the anchor for menu bar hiding: icons left of it get hidden
+        MenuBarManager.shared.anchor = status
     }
-
-    @objc func testSound() {
-        let (v, m) = volume.current()
-        model.flash(.sound(v, m, volume.deviceSymbol(level: v, muted: m)), for: prefs.soundDuration)
-    }
-    @objc func testDisplay() { model.flash(.display(brightness.current() ?? 0.6), for: prefs.displayDuration) }
-    @objc func testBT() {
-        let d = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice])?.first { $0.isConnected() }
-        let e = d.map { BluetoothSource.event($0, connected: true) }
-            ?? BTEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 84, isAudio: true)
-        model.flash(.bluetooth(e), for: prefs.btDuration)
-    }
-    @objc func testCal() {
-        let e = CalendarSource.shared.upcoming.first { !$0.allDay }
-            ?? CalEvent(id: "test", title: "Design review", start: Date().addingTimeInterval(300), end: Date().addingTimeInterval(2100), allDay: false, color: .orange, location: nil)
-        model.flash(.calendar(e), for: prefs.calDuration)
-    }
-    @objc func testFocus() {
-        var f = FocusSource.shared.state
-        if !f.active { f = FocusState(active: true, name: "Do Not Disturb", symbol: "moon.fill", color: .indigo) }
-        model.flash(.focus(f), for: prefs.focusDuration)
-    }
-    @objc func testUnlock() {
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { model.activity = .lock(true) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.model.flash(.lock(false), for: 1.1) }
-    }
-    @objc func testCharge() { model.flash(.battery(battery.level, true, false), for: prefs.batteryDuration) }
 }
 
 MainActor.assumeIsolated {

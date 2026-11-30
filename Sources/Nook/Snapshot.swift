@@ -66,10 +66,16 @@ enum Snapshot {
         for (name, setup) in states {
             let m = IslandModel(); m.notch = notch; setup(m)
             let v = IslandView(m: m).frame(width: 520, height: 170)
-                .background(Color(white: 0.32))
+                .background(alignment: .top) {
+                    ZStack(alignment: .top) {
+                        LinearGradient(colors: [Color(red: 0.42, green: 0.48, blue: 0.62), Color(red: 0.62, green: 0.55, blue: 0.6)], startPoint: .top, endPoint: .bottom)
+                        Rectangle().fill(.white.opacity(0.22)).frame(height: notch.height)   // menu bar
+                        Capsule().fill(Color(white: 0.08)).frame(width: notch.width - 14, height: 20).padding(.top, 10) // camera
+                    }
+                }
             render(v, size: NSSize(width: 520, height: 170), to: "\(dir)/\(name).png")
         }
-        for (pg, h) in [(Page.general, 1500.0), (.battery, 620), (.connectivity, 900), (.focus, 900), (.display, 720), (.sound, 820),
+        for (pg, h) in [(Page.menuBar, 760.0), (Page.general, 1500.0), (.battery, 620), (.connectivity, 900), (.focus, 900), (.display, 720), (.sound, 820),
                         (.nowPlaying, 1350), (.calendar, 1350), (.lockScreen, 1450)] {
             render(SettingsView(screenName: s.localizedName, accessibility: { false }, start: pg), size: NSSize(width: 660, height: h), to: "\(dir)/p-\(pg.rawValue).png")
         }

@@ -2,87 +2,137 @@ import AppKit
 import CoreAudio
 import AudioToolbox
 
-/// Intercepts the hardware volume / mute / brightness keys, applies the change itself
-/// and swallows the event so macOS never shows its own on-screen display.
-/// Requires Accessibility permission.
+/// Takes over the hardware volume / mute / brightness keys: applies the change itself and
+/// swallows the key so macOS never shows its own overlay. Needs Accessibility permission.
+///
+/// The event tap runs on its own thread with its own run loop. If it lived on the main thread,
+/// any moment the UI is busy could make macOS time the tap out; a key press would then reach
+/// macOS while its release was swallowed, and macOS would keep repeating the key ("stuck").
 @MainActor
 final class MediaKeys {
     static var shared: MediaKeys?
-    var enabledSound: () -> Bool = { true }
-    var enabledDisplay: () -> Bool = { true }
+    var enabledSound: () -> Bool = { true } { didSet { refreshFlags() } }
+    var enabledDisplay: () -> Bool = { true } { didSet { refreshFlags() } }
     var onSound: (() -> Void)?
     var onDisplay: ((Float) -> Void)?
-    private var tap: CFMachPort?
     private var retry: Timer?
+    private var flagTimer: Timer?
 
-    // NX_KEYTYPE_* constants
-    private let soundUp = 0, soundDown = 1, brightUp = 2, brightDown = 3, mute = 7
+    var isActive: Bool { KeyTap.running }
 
     func start() {
         MediaKeys.shared = self
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         let trusted = AXIsProcessTrustedWithOptions(opts)
         nookLog("accessibility trusted=\(trusted)")
-        if trusted { install() } else {
-            // wait for the user to grant access, then install
-            retry = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] t in
-                MainActor.assumeIsolated {
-                    if AXIsProcessTrusted() { t.invalidate(); self?.install() }
+        refreshFlags()
+        // keep the tap thread's copy of the on/off switches current
+        flagTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshFlags() }
+        }
+        KeyTap.onSound = { DispatchQueue.main.async { MainActor.assumeIsolated { MediaKeys.shared?.onSound?() } } }
+        KeyTap.onDisplay = { v in DispatchQueue.main.async { MainActor.assumeIsolated { MediaKeys.shared?.onDisplay?(v) } } }
+        if trusted { KeyTap.start() } else {
+            retry = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { t in
+                if AXIsProcessTrusted() { t.invalidate(); KeyTap.start() }
+            }
+        }
+    }
+
+    private func refreshFlags() {
+        KeyTap.soundOn.store(enabledSound())
+        KeyTap.displayOn.store(enabledDisplay())
+    }
+}
+
+/// A tiny thread-safe Bool.
+final class AtomicBool: @unchecked Sendable {
+    private var v: Bool
+    private let lock = NSLock()
+    init(_ v: Bool) { self.v = v }
+    func load() -> Bool { lock.lock(); defer { lock.unlock() }; return v }
+    func store(_ n: Bool) { lock.lock(); v = n; lock.unlock() }
+}
+
+/// The event tap itself, entirely off the main thread.
+enum KeyTap {
+    nonisolated(unsafe) static var port: CFMachPort?
+    nonisolated(unsafe) static var onSound: (@Sendable () -> Void)?
+    nonisolated(unsafe) static var onDisplay: (@Sendable (Float) -> Void)?
+    static let soundOn = AtomicBool(true)
+    static let displayOn = AtomicBool(true)
+    nonisolated(unsafe) private static var swallowedDown = Set<Int>()   // keys whose press we kept from macOS
+    private static let lock = NSLock()
+    static var running: Bool { port != nil }
+
+    // NX_KEYTYPE_* constants
+    private static let soundUp = 0, soundDown = 1, brightUp = 2, brightDown = 3, mute = 7
+
+    static func start() {
+        guard port == nil else { return }
+        let t = Thread {
+            let mask = CGEventMask(1 << 14)   // NSEvent.EventType.systemDefined
+            let cb: CGEventTapCallBack = { _, type, event, _ in
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    // switch straight back on, and forget half-finished presses so nothing sticks
+                    if let p = KeyTap.port { CGEvent.tapEnable(tap: p, enable: true) }
+                    KeyTap.lock.lock(); KeyTap.swallowedDown.removeAll(); KeyTap.lock.unlock()
+                    nookLog("key tap was disabled by macOS (\(type.rawValue)); re-enabled")
+                    return Unmanaged.passUnretained(event)
                 }
+                return KeyTap.handle(event) ? nil : Unmanaged.passUnretained(event)
             }
+            guard let p = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                            eventsOfInterest: mask, callback: cb, userInfo: nil) else {
+                nookLog("tapCreate FAILED"); return
+            }
+            KeyTap.port = p
+            let src = CFMachPortCreateRunLoopSource(nil, p, 0)
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), src, .commonModes)
+            CGEvent.tapEnable(tap: p, enable: true)
+            nookLog("tap installed (own thread)")
+            CFRunLoopRun()
         }
+        t.name = "Nook key tap"
+        t.qualityOfService = .userInteractive
+        t.start()
     }
 
-    var isActive: Bool { tap != nil }
-
-    private func install() {
-        guard tap == nil else { return }
-        let mask = CGEventMask(1 << 14) // NSEvent.EventType.systemDefined
-        let cb: CGEventTapCallBack = { _, type, event, _ in
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                MainActor.assumeIsolated { if let t = MediaKeys.shared?.tap { CGEvent.tapEnable(tap: t, enable: true) } }
-                return Unmanaged.passUnretained(event)
-            }
-            let swallow = MainActor.assumeIsolated { MediaKeys.shared?.handle(event) ?? false }
-            return swallow ? nil : Unmanaged.passUnretained(event)
-        }
-        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                        eventsOfInterest: mask, callback: cb, userInfo: nil) else { nookLog("tapCreate FAILED"); return }
-        nookLog("tap installed")
-        tap = t
-        let src = CFMachPortCreateRunLoopSource(nil, t, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
-        CGEvent.tapEnable(tap: t, enable: true)
-    }
-
-    private func handle(_ cg: CGEvent) -> Bool {
-        guard let e = NSEvent(cgEvent: cg), e.subtype.rawValue == 8 else { return false }
+    /// Returns true when the event should be kept from macOS.
+    static func handle(_ cg: CGEvent) -> Bool {
+        guard let e = NSEvent(cgEvent: cg), e.type == .systemDefined, e.subtype.rawValue == 8 else { return false }
         let code = Int((e.data1 & 0xFFFF0000) >> 16)
         let flags = e.data1 & 0xFFFF
-        let down = ((flags & 0xFF00) >> 8) == 0xA
+        let state = (flags & 0xFF00) >> 8          // 0xA = press (also auto-repeat), 0xB = release
+        let isDown = state == 0xA
+        let isUp = state == 0xB
+
+        let isSound = code == soundUp || code == soundDown || code == mute
+        let isBright = code == brightUp || code == brightDown
+        guard isSound || isBright else { return false }
+
+        if isUp {
+            // a release goes wherever its press went, so macOS never sees half a key press
+            lock.lock(); let ours = swallowedDown.remove(code) != nil; lock.unlock()
+            return ours
+        }
+        guard isDown else { return false }
+        guard (isSound && soundOn.load()) || (isBright && displayOn.load()) else { return false }
+
         let fine = e.modifierFlags.contains(.option) && e.modifierFlags.contains(.shift)
         let step: Float = fine ? 1.0 / 64 : 1.0 / 16
-
-        switch code {
-        case soundUp, soundDown, mute:
-            guard enabledSound() else { return false }
-            if down {
-                if code == mute { Audio.toggleMute() }
-                else { Audio.setVolume(Audio.volume() + (code == soundUp ? step : -step)) }
-                onSound?()
-            }
-            return true
-        case brightUp, brightDown:
-            guard enabledDisplay(), let cur = Brightness.get() else { return false }
-            if down {
-                let v = max(0, min(1, cur + (code == brightUp ? step : -step)))
-                Brightness.set(v)
-                onDisplay?(v)
-            }
-            return true
-        default:
-            return false
+        if isSound {
+            if code == mute { Audio.toggleMute() }
+            else { Audio.setVolume(Audio.volume() + (code == soundUp ? step : -step)) }
+            onSound?()
+        } else {
+            guard let cur = Brightness.get() else { return false }   // can't control it: let macOS handle it
+            let v = max(0, min(1, cur + (code == brightUp ? step : -step)))
+            Brightness.set(v)
+            onDisplay?(v)
         }
+        lock.lock(); swallowedDown.insert(code); lock.unlock()
+        return true
     }
 }
 

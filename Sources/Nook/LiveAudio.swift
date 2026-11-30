@@ -136,24 +136,13 @@ final class LiveAudio: ObservableObject {
             guard frames > 0 else { return }
             let samples = p.assumingMemoryBound(to: Float.self)
             if let out = analyzer.push(samples, frames: frames, channels: channels) {
-                DispatchQueue.main.async { MainActor.assumeIsolated {
-                    LiveAudio.shared.levels = out
-                    LiveAudio.shared.logSample(out)
-                } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { LiveAudio.shared.levels = out } }
             }
         }
         guard err == noErr, let proc else { throw TapError(description: "ioproc \(err)") }
         procID = proc
         err = AudioDeviceStart(aggDev, proc)
         guard err == noErr else { throw TapError(description: "start \(err)") }
-    }
-
-    private var logged = 0
-    /// Writes a few level samples to the log so the tap can be checked.
-    func logSample(_ l: [Float]) {
-        guard logged < 3, l.max() ?? 0 > 0.02 else { return }
-        logged += 1
-        nookLog("live levels " + l.map { String(format: "%.2f", $0) }.joined(separator: " "))
     }
 
     // MARK: Core Audio helpers

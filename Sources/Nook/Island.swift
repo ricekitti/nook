@@ -70,16 +70,21 @@ final class IslandModel: ObservableObject {
     /// and every corner is rounded — a capsule for one-line states, a card when taller.
     /// Dynamic Island style: flush with the top edge with small flared corners (like the
     /// notch style) but much rounder at the bottom — a soft hanging island.
+    /// Gap above a floating island (Dynamic Island style only).
+    var gap: CGFloat { pill ? CGFloat(prefs.islandGap) : 0 }
+    /// Height of one compact row: the notch height, minus the gap in island style.
+    var rowHeight: CGFloat { body.height - gap }
+
+    /// Dynamic Island style: a free-floating pill a few points below the top edge, rounded
+    /// on every corner — a capsule for one-line states and a rounded card when taller.
     var geo: Geo {
-        var g = notchGeo
-        guard pill else { return g }
-        let h = g.size.height
+        let n = notchGeo
+        guard pill else { return n }
         let idle = !expanded && activity == .none && !showsMedia && !hovering
-        if expanded { g.bottom = 34 }
-        else if idle { g.bottom = 14 }
-        else if h > body.height + 10 { g.bottom = 26 }
-        else { g.bottom = min(h / 2 - 2, 17) }
-        return g
+        let w = idle ? body.width + 12 : n.size.width + 2 * n.top
+        let h = idle ? rowHeight : n.size.height - gap
+        let r: CGFloat = expanded ? 32 : (h > rowHeight + 10 ? 22 : h / 2)
+        return Geo(size: CGSize(width: w, height: h), top: 0, bottom: r)
     }
 
     var notchGeo: Geo {
@@ -141,10 +146,10 @@ struct IslandView: View {
         let g = m.geo
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                NotchShape(topRadius: g.top, bottomRadius: g.bottom)
+                NotchShape(topRadius: g.top, bottomRadius: g.bottom, pill: m.pill)
                     .fill(Color.black)
                     .overlay(
-                        NotchShape(topRadius: g.top, bottomRadius: g.bottom)
+                        NotchShape(topRadius: g.top, bottomRadius: g.bottom, pill: m.pill)
                             .stroke(Color.white.opacity(prefs.contrastOutline && (m.expanded || m.activity != .none) ? 0.09 : 0), lineWidth: 1)
                     )
                     .shadow(color: .black.opacity(m.expanded ? 0.4 : 0), radius: 16, y: 6)
@@ -152,10 +157,11 @@ struct IslandView: View {
                 content
                     .padding(.horizontal, g.top)
                     .frame(width: m.outerSize.width, height: g.size.height, alignment: .top)
-                    .clipShape(NotchShape(topRadius: g.top, bottomRadius: g.bottom))
+                    .clipShape(NotchShape(topRadius: g.top, bottomRadius: g.bottom, pill: m.pill))
             }
             .frame(width: m.outerSize.width, height: g.size.height)
             .offset(x: prefs.naturalMovement ? m.nudge : 0)
+            .padding(.top, m.gap)
             .opacity(m.hidden ? 0 : 1)
             Spacer(minLength: 0)
         }
@@ -201,7 +207,7 @@ struct CompactView: View {
                 Color.clear.frame(width: m.body.width - 8)
                 right.frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(height: m.body.height)
+            .frame(height: m.rowHeight)
             if liveEvent == nil, (m.activity == .peek || (m.hovering && m.activity == .none)), m.showsMedia, let t = m.track {
                 PeekRow(t: t).transition(.blurFade)
             }
@@ -508,7 +514,7 @@ struct ExpandedView: View {
                 }.foregroundStyle(.white.opacity(0.65))
             }
             .padding(.horizontal, 18)
-            .frame(height: m.body.height)
+            .frame(height: m.rowHeight)
 
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 0) {

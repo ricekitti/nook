@@ -4,7 +4,7 @@ import AppKit
 enum Page: String, CaseIterable, Identifiable {
     case general, battery, connectivity, focus, display, sound
     case nowPlaying, calendar, fileTray, lockScreen
-    case permissions, about
+    case menuBar, permissions, about
     var id: String { rawValue }
 
     var title: String {
@@ -12,7 +12,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .general: "General"; case .battery: "Battery"; case .connectivity: "Connectivity"
         case .focus: "Focus"; case .display: "Display"; case .sound: "Sound"
         case .nowPlaying: "Now Playing"; case .calendar: "Calendar"; case .fileTray: "File Tray"
-        case .lockScreen: "Lock Screen"; case .permissions: "Permissions"; case .about: "About"
+        case .lockScreen: "Lock Screen"; case .menuBar: "Menu Bar"; case .permissions: "Permissions"; case .about: "About"
         }
     }
     var icon: String {
@@ -20,7 +20,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"; case .battery: "bolt.fill"; case .connectivity: "headphones"
         case .focus: "moon.fill"; case .display: "sun.max.fill"; case .sound: "speaker.wave.2.fill"
         case .nowPlaying: "play.fill"; case .calendar: "calendar"; case .fileTray: "tray.fill"
-        case .lockScreen: "lock.fill"; case .permissions: "hand.raised.fill"; case .about: "info"
+        case .lockScreen: "lock.fill"; case .menuBar: "menubar.rectangle"; case .permissions: "hand.raised.fill"; case .about: "info"
         }
     }
     var color: Color {
@@ -30,6 +30,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .display: Color(red: 0.62, green: 0.42, blue: 0.95); case .sound: Color(red: 0.85, green: 0.35, blue: 0.75)
         case .nowPlaying: Color(red: 0.93, green: 0.30, blue: 0.38); case .calendar: Color(red: 0.92, green: 0.30, blue: 0.28)
         case .fileTray: Color(white: 0.5); case .lockScreen: Color(white: 0.2)
+        case .menuBar: Color(red: 0.2, green: 0.65, blue: 0.85)
         case .permissions: Color(red: 0.25, green: 0.55, blue: 0.95); case .about: Color(white: 0.45)
         }
     }
@@ -41,6 +42,7 @@ struct SettingsView: View {
     @ObservedObject var cal = CalendarSource.shared
     @ObservedObject var focus = FocusSource.shared
     @ObservedObject var live = LiveAudio.shared
+    @ObservedObject var mb = MenuBarManager.shared
     @StateObject private var sel: Box<Page>
     var screenName: String
     var accessibility: () -> Bool
@@ -86,6 +88,8 @@ struct SettingsView: View {
             ForEach([Page.battery, .connectivity, .focus, .display, .sound]) { item($0) }
             header("Live Activities")
             ForEach([Page.nowPlaying, .calendar, .fileTray, .lockScreen]) { item($0) }
+            header("Menu Bar")
+            item(.menuBar)
             header("Nook")
             item(.permissions); item(.about)
             Spacer()
@@ -129,6 +133,7 @@ struct SettingsView: View {
         case .nowPlaying: nowPlayingPage
         case .calendar: calendarPage
         case .lockScreen: lockPage
+        case .menuBar: menuBarPage
         case .permissions: permissionsPage
         case .about: aboutPage
         case .fileTray:
@@ -170,8 +175,11 @@ struct SettingsView: View {
             ToggleRow("Contrast outline", $prefs.contrastOutline)
             ToggleRow("Progressive blur", $prefs.progressiveBlur, info: "Content fades softly into the bottom edge of the expanded island.")
             ToggleRow("Haptic feedback", $prefs.haptics)
-            ToggleRow("Expand on hover", $prefs.expandOnHover, info: "Open the island by resting the pointer on it instead of clicking.")
-            if prefs.expandOnHover { SliderRow("Hover duration", $prefs.hoverDelay, 0...1.5, step: 0.1, unit: "s") }
+            ToggleRow("Expand on click", $prefs.allowExpand, info: "Clicking opens the large island with the full player and calendar. Off: clicking the waveform plays/pauses and clicking the artwork opens the music app.")
+            if prefs.allowExpand {
+                ToggleRow("Expand on hover", $prefs.expandOnHover, info: "Open the island by resting the pointer on it instead of clicking.")
+                if prefs.expandOnHover { SliderRow("Hover duration", $prefs.hoverDelay, 0...1.5, step: 0.1, unit: "s") }
+            }
         }
         Section("Gestures") {
             ToggleRow("Natural movement", $prefs.naturalMovement, info: "The island leans slightly toward the pointer while you hover.")
@@ -183,6 +191,9 @@ struct SettingsView: View {
         Section("Tuning") {
             SliderRow("Notch width", $prefs.notchWidthOffset, -40...40, step: 1, unit: "px", signed: true)
             SliderRow("Notch height", $prefs.notchHeightOffset, -10...10, step: 1, unit: "px", signed: true)
+            if prefs.islandStyle == 0 {
+                SliderRow("Island top offset", $prefs.islandGap, 0...12, step: 1, unit: "px", info: "How far the floating island sits below the top edge.")
+            }
         }
     }
 
@@ -349,7 +360,7 @@ struct SettingsView: View {
         }
         Section("Extension") {
             ToggleRow("Quick Peek", $prefs.mediaPeek, info: "Briefly shows the song title under the island.")
-            ToggleRow("When media changes", $prefs.mediaPeekOnChange)
+            ToggleRow("When media changes", $prefs.mediaPeekOnChange, info: "Off: the song title only shows while you hover over the island.")
             SliderRow("Peek duration", $prefs.mediaPeekDuration, 1...10, step: 1, unit: "s")
         }
     }
@@ -449,6 +460,46 @@ struct SettingsView: View {
             ToggleRow("Sound", $prefs.lockAllowSound, icon: .sound)
         }
         Note("Widgets appear below the clock on the lock screen, and the island shows a lock while your Mac is locked.")
+    }
+
+    @ViewBuilder var menuBarPage: some View {
+        Card {
+            ToggleRow("Hide menu bar items", $prefs.mbOn, icon: .menuBar)
+        }
+        Note("Switch on Hide for the icons you want tucked away. Left-click Nook's icon in the menu bar (or press ⌥⌘B) to show or hide them; right-click it for Nook's menu. While they're hidden, macOS shows its own « button.")
+        if prefs.mbOn {
+            Section("Icons") {
+                if mb.entries.isEmpty {
+                    Row(nil) { Text("No app icons found in the menu bar.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                }
+                ForEach(mb.entries) { e in
+                    HStack(spacing: 10) {
+                        AppIconView(bundleID: e.bundleID)
+                        Text(e.name).font(.system(size: 13))
+                        Spacer()
+                        Text("Hide").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Toggle("", isOn: Binding(get: { mb.isHidden(e) }, set: { mb.setHidden(e, $0) }))
+                            .labelsHidden().controlSize(.small)
+                    }
+                    .padding(.horizontal, 12).frame(minHeight: 40)
+                }
+                if mb.arranging {
+                    Row(nil) { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Rearranging the menu bar…").font(.system(size: 12)).foregroundStyle(.secondary) } }
+                }
+            }
+            .onAppear { mb.refreshEntries() }
+        }
+        Section("Show hidden items") {
+            ToggleRow("When hovering the menu bar", $prefs.mbShowOnHover, info: "Rest the pointer on the empty part of the menu bar.")
+            if prefs.mbShowOnHover { SliderRow("Hover delay", $prefs.mbHoverDelay, 0...1.5, step: 0.1, unit: "s") }
+            ToggleRow("When clicking the empty menu bar", $prefs.mbShowOnClick)
+            ToggleRow("When scrolling in the menu bar", $prefs.mbShowOnScroll, info: "Scroll or swipe down in the menu bar to show them.")
+            ToggleRow("Keyboard shortcut ⌥⌘B", $prefs.mbHotkey)
+        }
+        Section("Rehide") {
+            ToggleRow("Automatically rehide", $prefs.mbAutoRehide, info: "Waits while the pointer is in the menu bar or one of the icons' menus is open.")
+            if prefs.mbAutoRehide { SliderRow("Rehide after", $prefs.mbRehideDelay, 3...60, step: 1, unit: "s") }
+        }
     }
 
     @ViewBuilder var permissionsPage: some View {
@@ -728,9 +779,10 @@ struct IslandStyleCard: View {
                 ZStack(alignment: .top) {
                     LinearGradient(colors: [Color(red: 0.3, green: 0.35, blue: 0.5), Color(red: 0.55, green: 0.45, blue: 0.5)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     Rectangle().fill(.white.opacity(0.18)).frame(height: 10)
-                    NotchShape(topRadius: 4, bottomRadius: pill ? 9 : 5)
+                    NotchShape(topRadius: pill ? 0 : 4, bottomRadius: pill ? 8 : 5, pill: pill)
                         .fill(Color.black)
-                        .frame(width: pill ? 74 : 82, height: 18)
+                        .frame(width: pill ? 74 : 82, height: pill ? 16 : 18)
+                        .padding(.top, pill ? 3 : 0)
                         .overlay(HStack {
                             Circle().fill(.white.opacity(0.75)).frame(width: 7, height: 7)
                             Spacer()
@@ -743,5 +795,19 @@ struct IslandStyleCard: View {
                 Text(title).font(.system(size: 12, weight: selected ? .semibold : .regular)).foregroundStyle(selected ? .primary : .secondary)
             }
         }.buttonStyle(.plain)
+    }
+}
+
+struct AppIconView: View {
+    let bundleID: String?
+    var body: some View {
+        Group {
+            if let id = bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+            } else {
+                Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 20, height: 20)
     }
 }

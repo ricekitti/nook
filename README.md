@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A free, open-source alternative to Alcove.</b><br>
-  Turns your MacBook's notch into a Dynamic Island: music, volume and brightness, battery, AirPods, Focus, calendar and lock screen widgets.
+  Turns your MacBook's notch into a floating Dynamic Island: music, volume and brightness, battery, AirPods, Focus, calendar, lock screen widgets and menu bar icon hiding.
 </p>
 
 <p align="center">
@@ -16,9 +16,9 @@
 ## Features
 
 **Now Playing**
-- Compact player in the notch with album art and a waveform. Click the waveform to play/pause, click the art to open the full player
+- Compact player in the island with album art and a waveform. Click the waveform to play/pause, click the art to open Spotify or Music
 - Hover for a mini view with the song title; long titles scroll slowly so you can read them
-- Expanded player with scrubber, previous / play / next and one extra button (Favorite, Shuffle, Repeat or Copy link)
+- Optional expanded player (Expand on click) with scrubber, previous / play / next and one extra button (Favorite, Shuffle, Repeat or Copy link)
 - **Live waveform** that follows the music's actual sound (Core Audio process tap + FFT, only the player's audio)
 - Monochrome, artwork-colored or gradient waveform, artwork flip on track change, format/source badge, title cleanup ("feat.", "Remastered"…)
 - Works with Spotify and Apple Music
@@ -38,14 +38,20 @@
 - Lock icon in the island while locked, with an unlock animation and optional sounds
 - Widgets below the clock: battery, AirPods, Focus, next event and a Now Playing card with controls and volume, in Glass or Clear style
 
+**Menu bar**
+- Pick which app icons to hide in Settings → Menu Bar
+- Left-click Nook's icon (or press ⌥⌘B) to show or hide them; they come back in line up to the island
+- Optional: show them by hovering, clicking or scrolling in the empty menu bar, with automatic rehide that waits while you use their menus
+- Right-click Nook's icon for Settings
+
 **And more**
-- Dynamic Island or classic notch style
-- Swipe gestures: open/close, skip tracks, switch between music and your next event, dismiss popups
+- Floating Dynamic Island or classic notch style, with an adjustable top offset
+- Swipe gestures: skip tracks, switch between music and your next event, dismiss popups
 - Hides in full screen, Mission Control and games
 - Every feature can be tuned or turned off in Settings
 
 <p align="center">
-  <img src="docs/3-peek.png" width="260"> <img src="docs/4-sound.png" width="260"> <img src="docs/5-display.png" width="260"><br>
+  <img src="docs/13-hover-media.png" width="260"> <img src="docs/4-sound.png" width="260"> <img src="docs/5-display.png" width="260"><br>
   <img src="docs/9-bt-connected.png" width="260"> <img src="docs/10-cal-alert.png" width="260"> <img src="docs/11-focus.png" width="260">
 </p>
 
@@ -80,7 +86,7 @@ Nook asks only for what each feature needs. You can see and change them under **
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Taking over the volume and brightness keys so Nook replaces the macOS overlays |
+| Accessibility | Taking over the volume and brightness keys so Nook replaces the macOS overlays, and moving menu bar icons |
 | Automation (Spotify, Music) | Reading the current song and controlling playback |
 | System Audio Recording | The live waveform (only the music app's audio is used) |
 | Calendars | Upcoming events |
@@ -89,5 +95,6 @@ Nook asks only for what each feature needs. You can see and change them under **
 
 ## Notes
 
-- Some features use private macOS APIs (display brightness, drawing above the menu bar and lock screen), as every notch app does. They work on current macOS releases but could change in a future update.
+- Some features use private macOS APIs (display brightness, drawing above the menu bar and lock screen, menu bar icon positions), as every notch app does. They work on current macOS releases but could change in a future update.
+- Menu bar hiding works by moving the chosen icons out of the space beside the notch, so macOS shows its own « button while they're hidden.
 - Not affiliated with Alcove or Apple.

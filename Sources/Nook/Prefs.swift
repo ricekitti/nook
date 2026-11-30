@@ -22,6 +22,7 @@ final class Prefs: ObservableObject {
     @Published var contrastOutline: Bool = true
     @Published var progressiveBlur: Bool = true
     @Published var haptics: Bool = true
+    @Published var allowExpand: Bool = false
     @Published var expandOnHover: Bool = false
     @Published var hoverDelay: Double = 0.3
     @Published var naturalMovement: Bool = false
@@ -31,6 +32,19 @@ final class Prefs: ObservableObject {
     @Published var swipeSkipMedia: Bool = true
     @Published var notchWidthOffset: Double = 0
     @Published var notchHeightOffset: Double = 0
+    @Published var islandGap: Double = 5
+    // Menu Bar
+    @Published var mbOn: Bool = false
+    @Published var mbShowOnHover: Bool = false
+    @Published var mbHoverDelay: Double = 0.3
+    @Published var mbShowOnClick: Bool = true
+    @Published var mbShowOnScroll: Bool = false
+    @Published var mbAutoRehide: Bool = true
+    @Published var mbRehideDelay: Double = 15
+    @Published var mbAlwaysHidden: Bool = false
+    @Published var mbShowDividers: Bool = true
+    @Published var mbHotkey: Bool = true
+    @Published var mbHiddenKeys: [String] = []
     // Battery
     @Published var batteryOn: Bool = true
     @Published var batteryDuration: Double = 3
@@ -90,7 +104,7 @@ final class Prefs: ObservableObject {
     @Published var mediaExtraButton: Int = 1
     @Published var mediaSources: [String] = ["Spotify","Music"]
     @Published var mediaPeek: Bool = true
-    @Published var mediaPeekOnChange: Bool = true
+    @Published var mediaPeekOnChange: Bool = false
     @Published var mediaPeekDuration: Double = 3
     // Calendar
     @Published var calOn: Bool = true
@@ -141,6 +155,9 @@ final class Prefs: ObservableObject {
         ("contrastOutline", \.contrastOutline),
         ("progressiveBlur", \.progressiveBlur),
         ("haptics", \.haptics),
+        ("allowExpand", \.allowExpand),
+        ("mbOn", \.mbOn), ("mbShowOnHover", \.mbShowOnHover), ("mbShowOnClick", \.mbShowOnClick), ("mbShowOnScroll", \.mbShowOnScroll),
+        ("mbAutoRehide", \.mbAutoRehide), ("mbAlwaysHidden", \.mbAlwaysHidden), ("mbShowDividers", \.mbShowDividers), ("mbHotkey", \.mbHotkey),
         ("expandOnHover", \.expandOnHover),
         ("naturalMovement", \.naturalMovement),
         ("swipeToggleOpen", \.swipeToggleOpen),
@@ -216,6 +233,7 @@ final class Prefs: ObservableObject {
         ("hoverDelay", \.hoverDelay),
         ("notchWidthOffset", \.notchWidthOffset),
         ("notchHeightOffset", \.notchHeightOffset),
+        ("islandGap", \.islandGap), ("mbHoverDelay", \.mbHoverDelay), ("mbRehideDelay", \.mbRehideDelay),
         ("batteryDuration", \.batteryDuration),
         ("lowBatteryThreshold", \.lowBatteryThreshold),
         ("btDuration", \.btDuration),
@@ -244,7 +262,8 @@ final class Prefs: ObservableObject {
         ("lwStyle", \.lwStyle)]
     private static let lists: [(String, ReferenceWritableKeyPath<Prefs, [String]>)] = [
         ("mediaSources", \.mediaSources),
-        ("calDisabled", \.calDisabled)]
+        ("calDisabled", \.calDisabled),
+        ("mbHiddenKeys", \.mbHiddenKeys)]
     private static let maps: [(String, ReferenceWritableKeyPath<Prefs, [String:Int]>)] = [
         ("calWhere", \.calWhere)]
 

@@ -11,6 +11,7 @@ enum Activity: Equatable {
     case focus(FocusState)
     case lock(Bool)
     case lowPower(Bool)
+    case agent(AgentEvent)
 }
 
 @MainActor
@@ -28,6 +29,31 @@ final class IslandModel: ObservableObject {
     @Published var events: [CalEvent] = []
     @Published var nudge: CGFloat = 0              // natural movement offset
     @Published var sourceActive = false            // the player app is frontmost
+    @Published var agentRuns: [AgentRun] = []      // coding agents working or waiting on you
+    var agentQuestion: AgentRun? { agentRuns.first { $0.question != nil } }
+    /// Compact "agents working" state, shown only when nothing else wants the island.
+    var showsAgents: Bool {
+        prefs.agentsOn && (prefs.agentsShowRunning || agentQuestion != nil) && !agentRuns.isEmpty
+            && !expanded && activity == .none && !showsMedia && !hovering
+    }
+    /// Hovering while agents run: how long, the task list, or the open question.
+    var showsAgentDetail: Bool {
+        prefs.agentsOn && prefs.agentsHoverDetails && !agentRuns.isEmpty
+            && hovering && !expanded && activity == .none && !showsMedia
+    }
+    /// Runs listed in the hover card (most important first).
+    var detailRuns: [AgentRun] {
+        Array(agentRuns.sorted { ($0.question != nil ? 0 : 1) < ($1.question != nil ? 0 : 1) }.prefix(3))
+    }
+    static let agentLine: CGFloat = 18
+    var agentDetailHeight: CGFloat {
+        var h: CGFloat = 0
+        for (i, r) in detailRuns.enumerated() {
+            if i > 0 { h += 26 }                                   // that run's own header
+            h += AgentDetail.bodyLines(r) * Self.agentLine
+        }
+        return h + 12
+    }
     @Published var focus: FocusState?              // active Focus, if any
     @Published var showEventInsteadOfMedia = false // swipe to cycle activity
     let prefs = Prefs.shared
@@ -80,7 +106,7 @@ final class IslandModel: ObservableObject {
     var geo: Geo {
         let n = notchGeo
         guard pill else { return n }
-        let idle = !expanded && activity == .none && !showsMedia && !hovering
+        let idle = !expanded && activity == .none && !showsMedia && !hovering && !showsAgents
         let w = idle ? body.width + 12 : n.size.width + 2 * n.top
         let h = idle ? rowHeight : n.size.height - gap
         let r: CGFloat = expanded ? 32 : (h > rowHeight + 10 ? 22 : h / 2)
@@ -108,10 +134,17 @@ final class IslandModel: ObservableObject {
             let textW = prefs.btHideLabel ? 0 : min(240, (e.name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold)]).width + 4)
             let ear = max(92, 12 + 20 + 10 + textW + 10)
             return Geo(size: CGSize(width: nw + 2 * ear, height: nh), top: 6, bottom: 13)
+        case .agent(let e):
+            let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+            let leftW = 12 + 16 + 8 + ("\(e.tool.short) \(e.needsInput ? "needs you" : "finished")" as NSString).size(withAttributes: [.font: font]).width + 10
+            let rightW = 10 + min(170, (e.project as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width + 4) + 12
+            return Geo(size: CGSize(width: nw + 2 * max(92, leftW, rightW), height: nh), top: 6, bottom: 13)
         case .peek where showsMedia:
             return Geo(size: CGSize(width: nw + 2 * 38, height: nh + 34), top: 6, bottom: 20)
         default: break
         }
+        if showsAgentDetail { return Geo(size: CGSize(width: max(430, nw + 2 * 125), height: nh + agentDetailHeight), top: 6, bottom: 20) }
+        if showsAgents { return Geo(size: CGSize(width: nw + 2 * 36, height: nh), top: 6, bottom: 12) }
         if hovering && showsMedia { return Geo(size: CGSize(width: nw + 2 * 40, height: nh + 34), top: 6, bottom: 20) }
         if showsMedia { return Geo(size: CGSize(width: nw + 2 * 35, height: nh), top: 6, bottom: 12) }
         if hovering { return Geo(size: CGSize(width: nw + 2 * 84, height: nh), top: 6, bottom: 13) }
@@ -208,7 +241,9 @@ struct CompactView: View {
                 right.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(height: m.rowHeight)
-            if liveEvent == nil, (m.activity == .peek || (m.hovering && m.activity == .none)), m.showsMedia, let t = m.track {
+            if m.showsAgentDetail {
+                AgentDetail(runs: m.detailRuns).padding(.horizontal, 14).transition(.blurFade)
+            } else if liveEvent == nil, (m.activity == .peek || (m.hovering && m.activity == .none)), m.showsMedia, let t = m.track {
                 PeekRow(t: t).transition(.blurFade)
             }
         }
@@ -242,11 +277,31 @@ struct CompactView: View {
         case .calendar(let e):
             eventLeft(e)
         case .bluetooth(let e):
-            HUDLabel(icon: e.symbol, text: prefs.btHideLabel ? nil : e.name, tint: e.connected ? .white : .white.opacity(0.5),
-                     maxText: 240, iconSize: prefs.btIconStyle == 1 ? 19 : 15)
+            HUDLabel(icon: e.symbol, text: prefs.btHideLabel ? nil : e.name, tint: e.connected ? .white : .white.opacity(0.45),
+                     textTint: e.connected ? .white : .white.opacity(0.55), maxText: 240, iconSize: prefs.btIconStyle == 1 ? 19 : 15)
                 .id(e.name + String(e.connected))
+        case .agent(let e):
+            HStack(spacing: 8) {
+                Image(systemName: e.tool.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(e.tool.tint)
+                    .frame(width: 16)
+                Text("\(e.tool.short) \(e.needsInput ? "needs you" : "finished")")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+            }
+            .padding(.leading, 12).transition(.blurFade).id(e.project + e.tool.rawValue)
         default:
-            if let e = liveEvent {
+            if m.showsAgentDetail, let r = m.detailRuns.first {
+                AgentHeader(run: r).padding(.leading, 12).transition(.blurFade)
+            } else if m.showsAgents {
+                Group {
+                    if let q = m.agentQuestion {
+                        Image(systemName: q.tool.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(q.tool.tint)
+                            .frame(width: 16, height: 16)
+                    } else {
+                        AgentSpinner(tools: m.agentRuns.map(\.tool))
+                    }
+                }
+                .padding(.leading, 12).transition(.blurFade)
+            } else if let e = liveEvent {
                 eventLeft(e)
             } else {
                 if !m.showsMedia && m.hovering {
@@ -317,20 +372,39 @@ struct CompactView: View {
         case .bluetooth(let e):
             Group {
                 if e.connected, prefs.btShowBattery, let b = e.battery {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Text("\(b)%").font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(b <= Int(prefs.btLowThreshold) ? .red : .white)
-                        BatteryRing(level: b)
+                            .foregroundStyle(b <= Int(prefs.btLowThreshold) ? .red : .white.opacity(0.85))
+                        BatteryGlyph(level: b, charging: false)
                     }
+                    .fixedSize()
+                } else if e.connected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(green)
                 } else {
-                    Text(e.connected ? "Connected" : "Disconnected")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(e.connected ? green : .white.opacity(0.45))
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
                 }
             }
             .padding(.trailing, 12).transition(.blurFade)
+        case .agent(let e):
+            Text(e.project).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1).truncationMode(.middle).frame(maxWidth: 170, alignment: .trailing)
+                .padding(.trailing, 12).transition(.blurFade)
         default:
-            if let e = liveEvent {
+            if m.showsAgentDetail, let r = m.detailRuns.first {
+                AgentClock(run: r).padding(.trailing, 14).transition(.blurFade)
+            } else if m.showsAgents, m.agentQuestion != nil {
+                Text("?").font(.system(size: 12, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: 18, height: 18).background(Circle().fill(Color.orange))
+                    .padding(.trailing, 10).transition(.blurFade)
+            } else if m.showsAgents {
+                Text("\(m.agentRuns.count)").font(.system(size: 12, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(.white).frame(minWidth: 18, minHeight: 18)
+                    .background(Circle().fill(Color.white.opacity(0.16)))
+                    .padding(.trailing, 10).transition(.blurFade)
+                    .contentTransition(.numericText())
+            } else if let e = liveEvent {
                 eventRight(e)
             } else {
                 if !m.showsMedia && m.hovering {
@@ -404,7 +478,8 @@ struct DecibelBar: View {
 }
 
 struct HUDLabel: View {
-    let icon: String; let text: String?; var tint: Color = .white; var maxText: CGFloat? = nil; var iconSize: CGFloat = 15
+    let icon: String; let text: String?; var tint: Color = .white; var textTint: Color = .white
+    var maxText: CGFloat? = nil; var iconSize: CGFloat = 15
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
@@ -413,10 +488,10 @@ struct HUDLabel: View {
                 .contentTransition(.symbolEffect(.replace))
             if let text {
                 if let maxText {
-                    Text(text).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(text).font(.system(size: 14, weight: .semibold)).foregroundStyle(textTint).lineLimit(1)
                         .truncationMode(.tail).frame(maxWidth: maxText, alignment: .leading)
                 } else {
-                    Text(text).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                    Text(text).font(.system(size: 14, weight: .semibold)).foregroundStyle(textTint).lineLimit(1).fixedSize()
                 }
             }
         }
@@ -925,19 +1000,6 @@ final class Box<T>: ObservableObject {
     init(_ v: T) { self.v = v }
 }
 
-struct BatteryRing: View {
-    let level: Int
-    var body: some View {
-        ZStack {
-            Circle().stroke(Color.white.opacity(0.2), lineWidth: 2.5)
-            Circle().trim(from: 0, to: CGFloat(level) / 100)
-                .stroke(level <= 20 ? Color.red : Color(red: 0.36, green: 0.80, blue: 0.53), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: 15, height: 15)
-    }
-}
-
 @MainActor
 extension Track {
     /// Title with "(feat. …)", "- Remastered 2011", "(Live)" and similar extras removed when the user asks.
@@ -965,5 +1027,120 @@ extension Track {
         case 2: return app
         default: return nil
         }
+    }
+}
+
+/// Small pulsing mark for running agents, tinted by whichever tool is busy.
+struct AgentSpinner: View {
+    let tools: [AgentTool]
+    var body: some View {
+        let tint = tools.allSatisfy { $0 == .claude } ? AgentTool.claude.tint
+            : tools.allSatisfy { $0 == .codex } ? AgentTool.codex.tint : Color.white
+        Image(systemName: "asterisk").font(.system(size: 12, weight: .heavy)).foregroundStyle(tint)
+            .symbolEffect(.pulse, options: .repeating)
+            .frame(width: 16, height: 16)
+    }
+}
+
+/// "✱ Claude · Nook" — who's running and where.
+struct AgentHeader: View {
+    let run: AgentRun
+    var body: some View {
+        HStack(spacing: 7) {
+            if run.question != nil {
+                Image(systemName: run.tool.symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(run.tool.tint).frame(width: 16)
+            } else {
+                AgentSpinner(tools: [run.tool])
+            }
+            Text(run.tool.short).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            Text(run.project).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                .lineLimit(1).truncationMode(.middle).frame(maxWidth: 150, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// Time since the run started, or an orange "?" while it waits on you.
+struct AgentClock: View {
+    let run: AgentRun
+    var body: some View {
+        if run.question != nil {
+            Text("?").font(.system(size: 12, weight: .heavy)).foregroundStyle(.black)
+                .frame(width: 18, height: 18).background(Circle().fill(Color.orange))
+        } else if let since = run.since {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(AgentFormat.elapsed(since: since, now: ctx.date))
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.7))
+            }
+        }
+    }
+}
+
+/// Hover card under the header: the open question, else the task list, else what it was asked.
+struct AgentDetail: View {
+    let runs: [AgentRun]
+    static let maxTasks = 4
+
+    static func bodyLines(_ r: AgentRun) -> CGFloat {
+        if r.question != nil { return 2 }
+        if !r.tasks.isEmpty { return CGFloat(min(r.tasks.count, maxTasks) + (r.tasks.count > maxTasks ? 1 : 0)) }
+        return 1
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(runs.enumerated()), id: \.element.id) { i, r in
+                if i > 0 {
+                    HStack {
+                        AgentHeader(run: r)
+                        Spacer()
+                        AgentClock(run: r)
+                    }
+                    .frame(height: 26)
+                }
+                content(r)
+            }
+        }
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder func content(_ r: AgentRun) -> some View {
+        let line = IslandModel.agentLine
+        if let q = r.question {
+            Text(q).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                .lineLimit(2).frame(height: 2 * line, alignment: .topLeading)
+                .padding(.leading, 23)
+        } else if !r.tasks.isEmpty {
+            let shown = Self.window(r.tasks)
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, t in
+                HStack(spacing: 7) {
+                    Image(systemName: t.state == .done ? "checkmark.circle.fill" : t.state == .active ? "circle.dotted" : "circle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(t.state == .done ? Color.green.opacity(0.8) : t.state == .active ? r.tool.tint : .white.opacity(0.3))
+                        .frame(width: 16)
+                    Text(t.text).font(.system(size: 12, weight: t.state == .active ? .semibold : .regular))
+                        .foregroundStyle(.white.opacity(t.state == .done ? 0.4 : t.state == .active ? 0.95 : 0.6))
+                        .strikethrough(t.state == .done, color: .white.opacity(0.3))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .frame(height: line)
+            }
+            if r.tasks.count > Self.maxTasks {
+                Text("\(r.tasks.filter { $0.state == .done }.count) of \(r.tasks.count) done")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).padding(.leading, 23).frame(height: line)
+            }
+        } else {
+            Text(r.title ?? "Working…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1).truncationMode(.tail).padding(.leading, 23).frame(height: line)
+        }
+    }
+
+    /// Up to `maxTasks` steps, centred on the one in progress.
+    static func window(_ tasks: [AgentTask]) -> ArraySlice<AgentTask> {
+        guard tasks.count > maxTasks else { return tasks[...] }
+        let focus = tasks.firstIndex { $0.state != .done } ?? tasks.count - 1
+        let start = min(max(0, focus - 1), tasks.count - maxTasks)
+        return tasks[start..<start + maxTasks]
     }
 }

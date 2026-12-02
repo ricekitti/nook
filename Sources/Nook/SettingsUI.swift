@@ -3,7 +3,7 @@ import AppKit
 
 enum Page: String, CaseIterable, Identifiable {
     case general, battery, connectivity, focus, display, sound
-    case nowPlaying, calendar, fileTray, lockScreen
+    case nowPlaying, calendar, agents, fileTray, lockScreen
     case permissions, about
     var id: String { rawValue }
 
@@ -11,7 +11,7 @@ enum Page: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"; case .battery: "Battery"; case .connectivity: "Connectivity"
         case .focus: "Focus"; case .display: "Display"; case .sound: "Sound"
-        case .nowPlaying: "Now Playing"; case .calendar: "Calendar"; case .fileTray: "File Tray"
+        case .nowPlaying: "Now Playing"; case .calendar: "Calendar"; case .agents: "Agents"; case .fileTray: "File Tray"
         case .lockScreen: "Lock Screen"; case .permissions: "Permissions"; case .about: "About"
         }
     }
@@ -19,7 +19,7 @@ enum Page: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape.fill"; case .battery: "bolt.fill"; case .connectivity: "headphones"
         case .focus: "moon.fill"; case .display: "sun.max.fill"; case .sound: "speaker.wave.2.fill"
-        case .nowPlaying: "play.fill"; case .calendar: "calendar"; case .fileTray: "tray.fill"
+        case .nowPlaying: "play.fill"; case .calendar: "calendar"; case .agents: "sparkles"; case .fileTray: "tray.fill"
         case .lockScreen: "lock.fill"; case .permissions: "hand.raised.fill"; case .about: "info"
         }
     }
@@ -29,6 +29,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .connectivity: Color(red: 0.25, green: 0.72, blue: 0.55); case .focus: Color(red: 0.42, green: 0.40, blue: 0.92)
         case .display: Color(red: 0.62, green: 0.42, blue: 0.95); case .sound: Color(red: 0.85, green: 0.35, blue: 0.75)
         case .nowPlaying: Color(red: 0.93, green: 0.30, blue: 0.38); case .calendar: Color(red: 0.92, green: 0.30, blue: 0.28)
+        case .agents: Color(red: 0.85, green: 0.47, blue: 0.34)
         case .fileTray: Color(white: 0.5); case .lockScreen: Color(white: 0.2)
         case .permissions: Color(red: 0.25, green: 0.55, blue: 0.95); case .about: Color(white: 0.45)
         }
@@ -85,7 +86,7 @@ struct SettingsView: View {
             header("Notifications")
             ForEach([Page.battery, .connectivity, .focus, .display, .sound]) { item($0) }
             header("Live Activities")
-            ForEach([Page.nowPlaying, .calendar, .fileTray, .lockScreen]) { item($0) }
+            ForEach([Page.nowPlaying, .calendar, .agents, .fileTray, .lockScreen]) { item($0) }
             header("Nook")
             item(.permissions); item(.about)
             Spacer()
@@ -128,6 +129,7 @@ struct SettingsView: View {
         case .sound: soundPage
         case .nowPlaying: nowPlayingPage
         case .calendar: calendarPage
+        case .agents: AgentsPage()
         case .lockScreen: lockPage
         case .permissions: permissionsPage
         case .about: aboutPage
@@ -753,3 +755,111 @@ struct IslandStyleCard: View {
     }
 }
 
+
+// MARK: Agents
+struct AgentsPage: View {
+    @ObservedObject var prefs = Prefs.shared
+    @ObservedObject var agents = AgentSource.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Card {
+                ToggleRow("Agents", $prefs.agentsOn, icon: .agents)
+                SliderRow("Duration", $prefs.agentsDuration, 1...10, step: 0.5, unit: "s")
+                ToggleRow("Show running agents", $prefs.agentsShowRunning, info: "A small spinner and count while an agent is working and nothing else is showing.")
+                ToggleRow("Details on hover", $prefs.agentsHoverDetails, info: "Hover the island to see how long an agent has been working, its task list, or the question it's waiting on.")
+                ToggleRow("Play sound when done", $prefs.agentsSound, preview: "Glass")
+                ToggleRow("Claude Code", $prefs.agentsClaude)
+                ToggleRow("Codex", $prefs.agentsCodex)
+            }
+            Note("Shows when Claude Code or Codex finishes a task, and how much they've used. Nook reads the logs Claude Code and Codex already keep on this Mac; nothing leaves your computer.")
+
+            ForEach(AgentTool.allCases) { tool in usage(tool) }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Section("Token pricing") {
+                    HStack {
+                        Text("Per 1M tokens").foregroundStyle(.secondary)
+                        Spacer()
+                        Group { Text("Input"); Text("Cached"); Text("Output") }
+                            .frame(width: 62, alignment: .trailing).foregroundStyle(.secondary)
+                    }
+                    .font(.system(size: 11, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 7)
+                    ForEach(Price.listed, id: \.0) { name, p in
+                        HStack {
+                            Text(name)
+                            Spacer()
+                            Group { Text(AgentFormat.price(p.input)); Text(AgentFormat.price(p.cacheRead)); Text(AgentFormat.price(p.output)) }
+                                .frame(width: 62, alignment: .trailing).monospacedDigit()
+                        }
+                        .font(.system(size: 13)).padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                }
+                Note("Costs are what the same tokens would cost on the pay-as-you-go API, so they're estimates if you're on a Claude or ChatGPT plan. Claude cache writes count at 1.25× input (5 min) or 2× (1 hour); fast mode doubles the price.")
+            }
+        }
+    }
+
+    @ViewBuilder func usage(_ tool: AgentTool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !agents.installed.contains(tool) {
+                Section(tool.rawValue) { Row("Not found on this Mac") { EmptyView() } }
+            } else {
+                Section(tool.rawValue) {
+                    if tool == .codex {
+                        limitRow("5-hour limit", agents.codexLimits.primary)
+                        limitRow("Weekly limit", agents.codexLimits.weekly)
+                    }
+                    Row("Running now") {
+                        Text("\(agents.running[tool] ?? 0)").monospacedDigit()
+                            .foregroundStyle((agents.running[tool] ?? 0) > 0 ? .green : .secondary)
+                    }
+                    totals("Today", agents.total(tool, week: false))
+                    totals("Last 7 days", agents.total(tool, week: true))
+                    ForEach(agents.week[tool, default: [:]].sorted { $0.value.tokens > $1.value.tokens }, id: \.key) { model, t in
+                        HStack {
+                            Text(AgentFormat.model(model)).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(AgentFormat.tokens(t.tokens)).monospacedDigit().foregroundStyle(.secondary)
+                            Text(t.priced ? AgentFormat.cost(t.cost) : "—").monospacedDigit().frame(width: 64, alignment: .trailing)
+                        }
+                        .font(.system(size: 12)).padding(.horizontal, 12).padding(.vertical, 6)
+                    }
+                }
+                if tool == .claude {
+                    Note("Claude Code doesn't save plan limits locally, so only tokens and cost are shown.")
+                } else if let plan = agents.codexPlan {
+                    Note("ChatGPT \(plan.capitalized) plan. Limits update whenever Codex runs.")
+                }
+            }
+        }
+    }
+
+    func totals(_ title: String, _ t: Tally) -> some View {
+        Row(title) {
+            HStack(spacing: 10) {
+                Text("\(AgentFormat.tokens(t.tokens)) tokens").foregroundStyle(.secondary)
+                Text(AgentFormat.cost(t.cost)).fontWeight(.semibold).frame(minWidth: 64, alignment: .trailing)
+            }
+            .monospacedDigit()
+        }
+    }
+
+    func limitRow(_ title: String, _ l: UsageLimit?) -> some View {
+        Row(title) {
+            if let l {
+                HStack(spacing: 10) {
+                    Text(AgentFormat.resets(l.resetsAt)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Capsule().fill(Color.white.opacity(0.1)).frame(width: 90, height: 6)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(l.current >= 90 ? Color.red : l.current >= 70 ? .orange : .green)
+                                .frame(width: max(6, 90 * min(1, l.current / 100)), height: 6)
+                        }
+                    Text("\(Int(l.current.rounded()))%").monospacedDigit().frame(width: 38, alignment: .trailing)
+                }
+            } else {
+                Text("No data yet").foregroundStyle(.secondary)
+            }
+        }
+    }
+}

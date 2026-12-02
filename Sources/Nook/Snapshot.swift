@@ -44,6 +44,24 @@ enum Snapshot {
             ("5-display", { $0.activity = .display(0.62) }),
             ("6-charging", { $0.activity = .battery(76, true, false) }),
             ("9-bt-connected", { $0.activity = .bluetooth(BTEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 84, isAudio: true)) }),
+            ("10-agent-claude", { $0.activity = .agent(AgentEvent(tool: .claude, project: "Nook")) }),
+            ("10-agent-codex", { $0.activity = .agent(AgentEvent(tool: .codex, project: "referenced-chatgpt-conversation")) }),
+            ("10-agent-running", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook"), AgentRun(id: "b", tool: .codex, project: "site")] }),
+            ("10-agent-question", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", question: "Push it?")] }),
+            ("10-agent-hover", {
+                $0.hovering = true
+                $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", since: Date().addingTimeInterval(-372), tasks: [
+                    AgentTask(text: "Find where Claude keeps task lists", state: .done),
+                    AgentTask(text: "Read running time, tasks and questions", state: .done),
+                    AgentTask(text: "Show agent details on hover", state: .active),
+                    AgentTask(text: "Build, install and check snapshots", state: .pending)])]
+            }),
+            ("10-agent-hover-question", {
+                $0.hovering = true
+                $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", since: Date().addingTimeInterval(-90),
+                                         question: "Which sound should play when an agent finishes?"),
+                                AgentRun(id: "b", tool: .codex, project: "site", title: "Fix the pricing table layout", since: Date().addingTimeInterval(-1500))]
+            }),
             ("9-bt-disconnected", { $0.activity = .bluetooth(BTEvent(name: "Magic Keyboard", symbol: "keyboard.fill", connected: false, battery: nil, isAudio: false)) }),
             ("10-cal-alert", { $0.activity = .calendar(sampleEvents[0]) }),
             ("10-cal-expanded", { $0.track = track; $0.art = art; $0.mediaVisible = true; $0.expanded = true; $0.battery = 76; $0.events = sampleEvents }),
@@ -75,8 +93,9 @@ enum Snapshot {
                 }
             render(v, size: NSSize(width: 520, height: 170), to: "\(dir)/\(name).png")
         }
+        AgentSource.shared.scanNow()
         for (pg, h) in [(Page.general, 1500.0), (.battery, 620), (.connectivity, 900), (.focus, 900), (.display, 720), (.sound, 820),
-                        (.nowPlaying, 1350), (.calendar, 1350), (.lockScreen, 1450)] {
+                        (.nowPlaying, 1350), (.calendar, 1350), (.agents, 1200), (.lockScreen, 1450)] {
             render(SettingsView(screenName: s.localizedName, accessibility: { false }, start: pg), size: NSSize(width: 660, height: h), to: "\(dir)/p-\(pg.rawValue).png")
         }
         render(SettingsView(screenName: s.localizedName, accessibility: { false }, start: .focus), size: NSSize(width: 660, height: 620), to: "\(dir)/8-settings-focus.png")

@@ -53,6 +53,14 @@ final class Prefs: ObservableObject {
     @Published var btLowThreshold: Double = 20
     @Published var btLowSound: Bool = true
     @Published var btIconStyle: Int = 0
+    // Agents
+    @Published var agentsOn: Bool = true
+    @Published var agentsShowRunning: Bool = true
+    @Published var agentsHoverDetails: Bool = true
+    @Published var agentsDuration: Double = 4
+    @Published var agentsSound: Bool = false
+    @Published var agentsClaude: Bool = true
+    @Published var agentsCodex: Bool = true
     // Focus
     @Published var focusOn: Bool = true
     @Published var focusDuration: Double = 2.5
@@ -157,6 +165,12 @@ final class Prefs: ObservableObject {
         ("batteryHideLabel", \.batteryHideLabel),
         ("batteryHidePercent", \.batteryHidePercent),
         ("btOn", \.btOn),
+        ("agentsOn", \.agentsOn),
+        ("agentsShowRunning", \.agentsShowRunning),
+        ("agentsHoverDetails", \.agentsHoverDetails),
+        ("agentsSound", \.agentsSound),
+        ("agentsClaude", \.agentsClaude),
+        ("agentsCodex", \.agentsCodex),
         ("btShowDisconnect", \.btShowDisconnect),
         ("btShowBattery", \.btShowBattery),
         ("btHideLabel", \.btHideLabel),
@@ -223,6 +237,7 @@ final class Prefs: ObservableObject {
         ("batteryDuration", \.batteryDuration),
         ("lowBatteryThreshold", \.lowBatteryThreshold),
         ("btDuration", \.btDuration),
+        ("agentsDuration", \.agentsDuration),
         ("btLowThreshold", \.btLowThreshold),
         ("focusDuration", \.focusDuration),
         ("displayDuration", \.displayDuration),

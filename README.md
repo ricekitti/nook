@@ -34,6 +34,12 @@
 - Focus on/off (name and icon with Full Disk Access)
 - Upcoming calendar events with a live countdown, Up Next list or month view
 
+**Coding agents**
+- See when Claude Code or Codex finishes a task, or needs an answer from you (Claude ✱ with a "?")
+- A small badge while agents are working; hover for how long they've been running and their task list
+- Token usage and estimated cost per model for today and the last 7 days, Codex plan limits, and a token price table
+- Reads the logs both tools already keep on your Mac; nothing is sent anywhere
+
 **Lock screen**
 - Lock icon in the island while locked, with an unlock animation and optional sounds
 - Widgets below the clock: battery, AirPods, Focus, next event and a Now Playing card with controls and volume, in Glass or Clear style
@@ -46,7 +52,8 @@
 
 <p align="center">
   <img src="docs/13-hover-media.png" width="260"> <img src="docs/4-sound.png" width="260"> <img src="docs/5-display.png" width="260"><br>
-  <img src="docs/9-bt-connected.png" width="260"> <img src="docs/10-cal-alert.png" width="260"> <img src="docs/11-focus.png" width="260">
+  <img src="docs/9-bt-connected.png" width="260"> <img src="docs/10-cal-alert.png" width="260"> <img src="docs/11-focus.png" width="260"><br>
+  <img src="docs/10-agent-hover.png" width="390"> <img src="docs/10-agent-question.png" width="390">
 </p>
 
 <p align="center">

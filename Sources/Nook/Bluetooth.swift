@@ -20,6 +20,12 @@ final class BluetoothSource: NSObject {
     private var connectNote: IOBluetoothUserNotification?
     private var disconnectNotes: [String: IOBluetoothUserNotification] = [:]
     private var startedAt = Date()
+    /// Disconnects wait a moment before they're shown: AirPods and other headphones drop and
+    /// come straight back when they switch devices, go in and out of the ear, or wake up.
+    private var pendingDisconnect: [String: DispatchWorkItem] = [:]
+    /// What was last shown for each device, so a repeat of the same state isn't shown again.
+    private var lastShown: [String: (connected: Bool, at: Date)] = [:]
+    private static let settle: TimeInterval = 4
 
     func start() {
         startedAt = Date()
@@ -48,17 +54,40 @@ final class BluetoothSource: NSObject {
 
     @objc private func connected(_ n: IOBluetoothUserNotification, device d: IOBluetoothDevice) {
         watchDisconnect(d)
+        let addr = d.addressString ?? d.name ?? "?"
+        // a quick drop and reconnect: nothing changed as far as you're concerned
+        if let p = pendingDisconnect.removeValue(forKey: addr) { p.cancel(); return }
         // the connect notification also fires for already-connected devices right after registering
-        guard Date().timeIntervalSince(startedAt) > 2 else { return }
+        guard Date().timeIntervalSince(startedAt) > 2 else { lastShown[addr] = (true, Date()); return }
         // battery level arrives a moment after the link comes up
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            self?.onEvent?(Self.event(d, connected: true))
+            guard let self, d.isConnected() else { return }
+            self.show(addr, Self.event(d, connected: true))
         }
     }
 
     @objc private func disconnected(_ n: IOBluetoothUserNotification, device d: IOBluetoothDevice) {
-        if let addr = d.addressString { disconnectNotes[addr]?.unregister(); disconnectNotes[addr] = nil }
-        onEvent?(Self.event(d, connected: false))
+        let addr = d.addressString ?? d.name ?? "?"
+        disconnectNotes[addr]?.unregister(); disconnectNotes[addr] = nil
+        let e = Self.event(d, connected: false)
+        pendingDisconnect[addr]?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.pendingDisconnect[addr] = nil
+                if !d.isConnected() { self.show(addr, e) }
+            }
+        }
+        pendingDisconnect[addr] = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle, execute: w)
+    }
+
+    /// Shows a change only when the device's state really differs from what was last shown
+    /// (macOS sometimes announces the same connect twice).
+    private func show(_ addr: String, _ e: BTEvent) {
+        if let l = lastShown[addr], l.connected == e.connected, Date().timeIntervalSince(l.at) < 60 { return }
+        lastShown[addr] = (e.connected, Date())
+        onEvent?(e)
     }
 
     static func event(_ d: IOBluetoothDevice, connected: Bool) -> BTEvent {

@@ -165,6 +165,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         bluetooth.start()
 
+        let agents = AgentSource.shared
+        agents.onFinish = { [weak self] e in
+            guard let self, self.prefs.agentsOn else { return }
+            if e.tool == .claude && !self.prefs.agentsClaude { return }
+            if e.tool == .codex && !self.prefs.agentsCodex { return }
+            if self.prefs.agentsSound { NSSound(named: e.needsInput ? "Ping" : "Glass")?.play() }
+            self.model.flash(.agent(e), for: self.prefs.agentsDuration)
+            self.haptic(.levelChange)
+        }
+        agents.$runs.combineLatest(prefs.objectWillChange.prepend(()).receive(on: DispatchQueue.main))
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let list = agents.runs.filter { $0.tool == .claude ? self.prefs.agentsClaude : self.prefs.agentsCodex }
+                if self.model.agentRuns != list { withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { self.model.agentRuns = list } }
+            }
+            .store(in: &bag)
+        agents.start()
+
         FocusSource.shared.onChange = { [weak self] f in
             guard let self else { return }
             self.model.focus = f.active ? f : nil

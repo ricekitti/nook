@@ -181,6 +181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if self.model.agentRuns != list { withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { self.model.agentRuns = list } }
             }
             .store(in: &bag)
+        agents.$daily.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self else { return }
+            let f = agents.forecast(nil)
+            if self.model.usage != f { self.model.usage = f }
+        }.store(in: &bag)
         agents.start()
 
         FocusSource.shared.onChange = { [weak self] f in

@@ -30,6 +30,13 @@ final class IslandModel: ObservableObject {
     @Published var nudge: CGFloat = 0              // natural movement offset
     @Published var sourceActive = false            // the player app is frontmost
     @Published var agentRuns: [AgentRun] = []      // coding agents working or waiting on you
+    @Published var usage: Forecast?                // AI spending today / this month, for the hover row
+    /// A "today · this month" spending line under the hover view.
+    var showsUsageRow: Bool {
+        guard let u = usage, u.monthSoFar > 0 || u.today > 0 else { return false }
+        return prefs.agentsOn && prefs.agentsUsageOnHover && hovering && !expanded && activity == .none && !showsMedia
+    }
+    static let usageRowHeight: CGFloat = 26
     var agentQuestion: AgentRun? { agentRuns.first { $0.question != nil } }
     /// Compact "agents working" state, shown only when nothing else wants the island.
     var showsAgents: Bool {
@@ -143,11 +150,12 @@ final class IslandModel: ObservableObject {
             return Geo(size: CGSize(width: nw + 2 * 38, height: nh + 34), top: 6, bottom: 20)
         default: break
         }
-        if showsAgentDetail { return Geo(size: CGSize(width: max(430, nw + 2 * 125), height: nh + agentDetailHeight), top: 6, bottom: 20) }
+        let usageH = showsUsageRow ? Self.usageRowHeight : 0
+        if showsAgentDetail { return Geo(size: CGSize(width: max(430, nw + 2 * 125), height: nh + agentDetailHeight + usageH), top: 6, bottom: 20) }
         if showsAgents { return Geo(size: CGSize(width: nw + 2 * 36, height: nh), top: 6, bottom: 12) }
         if hovering && showsMedia { return Geo(size: CGSize(width: nw + 2 * 40, height: nh + 34), top: 6, bottom: 20) }
         if showsMedia { return Geo(size: CGSize(width: nw + 2 * 35, height: nh), top: 6, bottom: 12) }
-        if hovering { return Geo(size: CGSize(width: nw + 2 * 84, height: nh), top: 6, bottom: 13) }
+        if hovering { return Geo(size: CGSize(width: max(nw + 2 * 84, usageH > 0 ? 340 : 0), height: nh + usageH), top: 6, bottom: usageH > 0 ? 18 : 13) }
         if pill { return Geo(size: CGSize(width: nw + 8, height: nh + 4), top: 6, bottom: 14) }
         return Geo(size: CGSize(width: nw, height: nh), top: 6, bottom: 10)
     }
@@ -243,7 +251,10 @@ struct CompactView: View {
             .frame(height: m.rowHeight)
             if m.showsAgentDetail {
                 AgentDetail(runs: m.detailRuns).padding(.horizontal, 14).transition(.blurFade)
-            } else if liveEvent == nil, (m.activity == .peek || (m.hovering && m.activity == .none)), m.showsMedia, let t = m.track {
+            }
+            if m.showsUsageRow, let u = m.usage {
+                UsageRow(f: u).padding(.horizontal, 14).frame(height: IslandModel.usageRowHeight, alignment: .top).transition(.blurFade)
+            } else if !m.showsAgentDetail, liveEvent == nil, (m.activity == .peek || (m.hovering && m.activity == .none)), m.showsMedia, let t = m.track {
                 PeekRow(t: t).transition(.blurFade)
             }
         }
@@ -1142,5 +1153,22 @@ struct AgentDetail: View {
         let focus = tasks.firstIndex { $0.state != .done } ?? tasks.count - 1
         let start = min(max(0, focus - 1), tasks.count - maxTasks)
         return tasks[start..<start + maxTasks]
+    }
+}
+
+/// "$6.46 today · ≈ $180 this month" — AI spending at a glance.
+struct UsageRow: View {
+    let f: Forecast
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chart.bar.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+                .frame(width: 16)
+            Text(AgentFormat.cost(f.today)).foregroundStyle(.white.opacity(0.9))
+            Text("today").foregroundStyle(.white.opacity(0.45))
+            Spacer(minLength: 8)
+            Text("≈ \(AgentFormat.cost(f.monthProjected))").foregroundStyle(.white.opacity(0.9))
+            Text("this month").foregroundStyle(.white.opacity(0.45))
+        }
+        .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
     }
 }

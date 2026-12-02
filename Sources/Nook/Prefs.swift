@@ -57,6 +57,7 @@ final class Prefs: ObservableObject {
     @Published var agentsOn: Bool = true
     @Published var agentsShowRunning: Bool = true
     @Published var agentsHoverDetails: Bool = true
+    @Published var agentsUsageOnHover: Bool = true
     @Published var agentsDuration: Double = 4
     @Published var agentsSound: Bool = false
     @Published var agentsClaude: Bool = true
@@ -168,6 +169,7 @@ final class Prefs: ObservableObject {
         ("agentsOn", \.agentsOn),
         ("agentsShowRunning", \.agentsShowRunning),
         ("agentsHoverDetails", \.agentsHoverDetails),
+        ("agentsUsageOnHover", \.agentsUsageOnHover),
         ("agentsSound", \.agentsSound),
         ("agentsClaude", \.agentsClaude),
         ("agentsCodex", \.agentsCodex),

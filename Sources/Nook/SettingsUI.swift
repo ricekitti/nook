@@ -768,11 +768,14 @@ struct AgentsPage: View {
                 SliderRow("Duration", $prefs.agentsDuration, 1...10, step: 0.5, unit: "s")
                 ToggleRow("Show running agents", $prefs.agentsShowRunning, info: "A small spinner and count while an agent is working and nothing else is showing.")
                 ToggleRow("Details on hover", $prefs.agentsHoverDetails, info: "Hover the island to see how long an agent has been working, its task list, or the question it's waiting on.")
+                ToggleRow("Spending on hover", $prefs.agentsUsageOnHover, info: "Hover the island to see today's AI cost and where this month is heading.")
                 ToggleRow("Play sound when done", $prefs.agentsSound, preview: "Glass")
                 ToggleRow("Claude Code", $prefs.agentsClaude)
                 ToggleRow("Codex", $prefs.agentsCodex)
             }
             Note("Shows when Claude Code or Codex finishes a task, and how much they've used. Nook reads the logs Claude Code and Codex already keep on this Mac; nothing leaves your computer.")
+
+            SpendingCard()
 
             ForEach(AgentTool.allCases) { tool in usage(tool) }
 
@@ -849,7 +852,14 @@ struct AgentsPage: View {
         Row(title) {
             if let l {
                 HStack(spacing: 10) {
-                    Text(AgentFormat.resets(l.resetsAt)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(AgentFormat.resets(l.resetsAt)).font(.system(size: 11)).foregroundStyle(.secondary)
+                        if let o = l.outlook() {
+                            Text(o.runsOut.map { "runs out in \(AgentFormat.when($0))" } ?? "on pace for \(Int(o.atReset.rounded()))%")
+                                .font(.system(size: 10, weight: o.runsOut == nil ? .regular : .semibold))
+                                .foregroundStyle(o.runsOut == nil ? Color.secondary : Color.orange)
+                        }
+                    }
                     Capsule().fill(Color.white.opacity(0.1)).frame(width: 90, height: 6)
                         .overlay(alignment: .leading) {
                             Capsule().fill(l.current >= 90 ? Color.red : l.current >= 70 ? .orange : .green)
@@ -860,6 +870,105 @@ struct AgentsPage: View {
             } else {
                 Text("No data yet").foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+/// 30-day spending chart with a forecast, for one tool or both.
+struct SpendingCard: View {
+    @ObservedObject var agents = AgentSource.shared
+    @StateObject private var pick = Box<Int>(0)          // 0 both, 1 Claude, 2 Codex
+    @StateObject private var hover = Box<Date?>(nil)
+
+    var tool: AgentTool? { pick.v == 1 ? .claude : pick.v == 2 ? .codex : nil }
+
+    var body: some View {
+        let f = agents.forecast(tool)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Spending").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 6)
+                Spacer()
+                Picker("", selection: $pick.v) {
+                    Text("Both").tag(0); Text("Claude").tag(1); Text("Codex").tag(2)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+            }
+            Card {
+                chart.padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
+                Row("Today") {
+                    HStack(spacing: 10) {
+                        if f.pace > 0 { Text("heading for \(AgentFormat.cost(f.todayProjected))").foregroundStyle(.secondary) }
+                        Text(AgentFormat.cost(f.today)).fontWeight(.semibold).frame(minWidth: 64, alignment: .trailing)
+                    }.monospacedDigit()
+                }
+                Row("Daily average") {
+                    HStack(spacing: 10) {
+                        if f.trend != 0 {
+                            Text("\(f.trend > 0 ? "▲" : "▼") \(Int(abs(f.trend * 100).rounded()))% vs last week")
+                                .font(.system(size: 11)).foregroundStyle(f.trend > 0 ? Color.orange : Color.green)
+                        }
+                        Text(f.paceDays > 0 ? AgentFormat.cost(f.pace) : "—").fontWeight(.semibold).frame(minWidth: 64, alignment: .trailing)
+                    }.monospacedDigit()
+                }
+                Row("This month") {
+                    HStack(spacing: 10) {
+                        Text("\(AgentFormat.cost(f.monthSoFar)) so far").foregroundStyle(.secondary)
+                        Text("≈ \(AgentFormat.cost(f.monthProjected))").fontWeight(.semibold).frame(minWidth: 64, alignment: .trailing)
+                    }.monospacedDigit()
+                }
+                Row("Last 30 days") {
+                    Text(AgentFormat.cost(f.last30)).fontWeight(.semibold).monospacedDigit().frame(minWidth: 64, alignment: .trailing)
+                }
+            }
+            Note("“≈” is a forecast: this month so far plus your average day over the last week for the days left. Costs are API-price estimates.")
+        }
+    }
+
+    var chart: some View {
+        let days = agents.lastDays(30)
+        let values = days.map { agents.day($0, tool) }
+        let top = max(values.map(\.cost).max() ?? 0, 0.01)
+        let shown = hover.v.flatMap { d in days.firstIndex(of: d) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if let i = shown {
+                    Text(days[i], format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                    Spacer()
+                    Text("\(AgentFormat.tokens(values[i].tokens)) tokens · \(AgentFormat.cost(values[i].cost))").monospacedDigit()
+                } else {
+                    Text("Last 30 days"); Spacer(); Text("peak \(AgentFormat.cost(top))").monospacedDigit()
+                }
+            }
+            .font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+                    bar(d, top: top, highlighted: shown == i, today: i == days.count - 1)
+                }
+            }
+            .frame(height: 90)
+            HStack {
+                Text(days[0], format: .dateTime.month(.abbreviated).day()); Spacer(); Text("Today")
+            }
+            .font(.system(size: 10)).foregroundStyle(.tertiary)
+        }
+    }
+
+    func bar(_ d: Date, top: Double, highlighted: Bool, today: Bool) -> some View {
+        let parts: [(AgentTool, Double)] = (tool.map { [$0] } ?? AgentTool.allCases).map { ($0, agents.day(d, $0).cost) }
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ForEach(parts.reversed(), id: \.0) { t, c in
+                Rectangle().fill(t.tint.opacity(highlighted || hover.v == nil ? 1 : 0.55))
+                    .frame(height: c > 0 ? max(2, 90 * c / top) : 0)
+            }
+            if parts.allSatisfy({ $0.1 == 0 }) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 2) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+        .overlay(alignment: .bottom) { if today { Rectangle().fill(Color.white.opacity(0.5)).frame(height: 1).offset(y: 3) } }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hover.v = d } else if hover.v == d { hover.v = nil }
         }
     }
 }

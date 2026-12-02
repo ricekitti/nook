@@ -95,6 +95,8 @@ final class AgentSource: ObservableObject {
     @Published private(set) var runs: [AgentRun] = []
     @Published private(set) var today: [AgentTool: [String: Tally]] = [:]
     @Published private(set) var week: [AgentTool: [String: Tally]] = [:]
+    /// Last 30 days (plus today), per local day and tool.
+    @Published private(set) var daily: [Date: [AgentTool: Tally]] = [:]
     @Published private(set) var codexLimits: (primary: UsageLimit?, weekly: UsageLimit?) = (nil, nil)
     @Published private(set) var codexPlan: String?
     @Published private(set) var installed: Set<AgentTool> = []
@@ -128,6 +130,7 @@ final class AgentSource: ObservableObject {
         }
         if today != r.today { today = r.today }
         if week != r.week { week = r.week }
+        if daily != r.daily { daily = r.daily }
         if codexLimits.primary != r.limits.0 || codexLimits.weekly != r.limits.1 { codexLimits = r.limits }
         if codexPlan != r.plan { codexPlan = r.plan }
         if installed != r.installed { installed = r.installed }
@@ -149,6 +152,22 @@ final class AgentSource: ObservableObject {
         }
     }
 
+    /// Cost and tokens for one local day; `tool` nil means both tools.
+    func day(_ d: Date, _ tool: AgentTool?) -> Tally {
+        let tools = daily[d] ?? [:]
+        return tool.map { tools[$0] ?? Tally() } ?? tools.values.reduce(Tally(), +)
+    }
+
+    /// The last `n` days ending today, oldest first.
+    func lastDays(_ n: Int, now: Date = Date()) -> [Date] {
+        let cal = Calendar.current, today = cal.startOfDay(for: now)
+        return (0..<n).reversed().map { cal.date(byAdding: .day, value: -$0, to: today)! }
+    }
+
+    func forecast(_ tool: AgentTool?, now: Date = Date()) -> Forecast {
+        Forecast.make(days: lastDays(31, now: now).map { ($0, day($0, tool)) }, now: now)
+    }
+
     func total(_ t: AgentTool, week w: Bool) -> Tally {
         (w ? week : today)[t, default: [:]].values.reduce(Tally(), +)
     }
@@ -161,6 +180,7 @@ final class Scanner: @unchecked Sendable {
         var runs: [AgentRun] = []
         var today: [AgentTool: [String: Tally]] = [:]
         var week: [AgentTool: [String: Tally]] = [:]
+        var daily: [Date: [AgentTool: Tally]] = [:]
         var limits: (UsageLimit?, UsageLimit?) = (nil, nil)
         var plan: String?
         var installed: Set<AgentTool> = []
@@ -202,18 +222,23 @@ final class Scanner: @unchecked Sendable {
     private func scanInner() -> Result {
         var r = Result()
         backlog = false
-        let cutoff = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-6 * 86400)
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        // Keep 30 days of history: enough for the chart and the whole current month.
+        let cutoff = cal.date(byAdding: .day, value: -30, to: todayStart)!
+        let weekStart = cal.date(byAdding: .day, value: -6, to: todayStart)!
         scanClaudeUsage(since: cutoff)
         scanCodex(since: cutoff, into: &r)
         scanClaudeSessions(into: &r)
         if fm.fileExists(atPath: home + "/.claude") { r.installed.insert(.claude) }
         if fm.fileExists(atPath: home + "/.codex") { r.installed.insert(.codex) }
 
-        let todayStart = Calendar.current.startOfDay(for: Date())
         days = days.filter { $0.key >= cutoff }
         for (day, tools) in days {
             for (tool, models) in tools {
                 for (model, t) in models {
+                    r.daily[day, default: [:]][tool, default: Tally()] = r.daily[day, default: [:]][tool, default: Tally()] + t
+                    guard day >= weekStart else { continue }
                     r.week[tool, default: [:]][model, default: Tally()] = r.week[tool, default: [:]][model, default: Tally()] + t
                     if day == todayStart {
                         r.today[tool, default: [:]][model, default: Tally()] = r.today[tool, default: [:]][model, default: Tally()] + t
@@ -514,6 +539,12 @@ enum AgentFormat {
         let s = max(0, Int(now.timeIntervalSince(d)))
         return s >= 3600 ? String(format: "%dh %02dm", s / 3600, (s % 3600) / 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
+    static func when(_ d: Date, now: Date = Date()) -> String {
+        let s = max(0, d.timeIntervalSince(now))
+        let h = Int(s) / 3600, m = (Int(s) % 3600) / 60
+        if h >= 24 { return "\(h / 24)d \(h % 24)h" }
+        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+    }
     static func resets(_ d: Date) -> String {
         let s = d.timeIntervalSinceNow
         if s <= 0 { return "" }
@@ -529,5 +560,56 @@ enum AgentFormat {
         ]
         if let v = known[m] { return v }
         return known.filter { m.hasPrefix($0.key) }.max { $0.key.count < $1.key.count }?.value ?? m
+    }
+}
+
+/// Where spending is heading, from the recent daily pace.
+struct Forecast: Equatable {
+    var today = 0.0            // so far today
+    var pace = 0.0             // average per day, last 7 full days (or as many as there are)
+    var paceDays = 0
+    var todayProjected = 0.0   // today if the rest of the day goes at the usual pace
+    var monthSoFar = 0.0
+    var monthProjected = 0.0
+    var last30 = 0.0
+    var trend = 0.0            // last 7 days vs the 7 before, as a fraction (+0.2 = 20% more)
+
+    static func make(days: [(Date, Tally)], now: Date) -> Forecast {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        var f = Forecast()
+        let byDay = Dictionary(days, uniquingKeysWith: +)
+        func cost(_ back: Int) -> Double { byDay[cal.date(byAdding: .day, value: -back, to: today)!]?.cost ?? 0 }
+        f.today = cost(0)
+        // Pace: the last 7 full days, but don't count days from before you first used anything.
+        let firstUse = (1...30).last { cost($0) > 0 } ?? 0
+        f.paceDays = min(7, firstUse)
+        let recent = (1...7).map(cost).reduce(0, +)
+        f.pace = f.paceDays > 0 ? (1...f.paceDays).map(cost).reduce(0, +) / Double(f.paceDays) : f.today
+        let previous = (8...14).map(cost).reduce(0, +)
+        f.trend = previous > 0 && firstUse >= 14 ? recent / previous - 1 : 0
+        let dayFraction = now.timeIntervalSince(today) / 86400
+        f.todayProjected = f.today + f.pace * max(0, 1 - dayFraction)
+        let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now))!
+        f.monthSoFar = byDay.filter { $0.key >= monthStart }.values.reduce(0) { $0 + $1.cost }
+        let daysInMonth = Double(cal.range(of: .day, in: .month, for: now)!.count)
+        let dayOfMonth = Double(cal.component(.day, from: now))
+        f.monthProjected = f.monthSoFar + f.pace * (daysInMonth - dayOfMonth + max(0, 1 - dayFraction))
+        f.last30 = (0...29).map(cost).reduce(0, +)
+        return f
+    }
+}
+
+extension UsageLimit {
+    /// Where this window ends up at reset if usage keeps its current pace, and when it would hit 100%.
+    func outlook(now: Date = Date()) -> (atReset: Double, runsOut: Date?)? {
+        let window = Double(windowMinutes) * 60
+        guard window > 0, now < resetsAt else { return nil }
+        let elapsed = window - resetsAt.timeIntervalSince(now)
+        guard elapsed > window * 0.05, usedPercent > 0 else { return nil }   // too early to tell
+        let rate = usedPercent / elapsed
+        let atReset = usedPercent + rate * resetsAt.timeIntervalSince(now)
+        let out = usedPercent >= 100 ? now : now.addingTimeInterval((100 - usedPercent) / rate)
+        return (atReset, out < resetsAt ? out : nil)
     }
 }

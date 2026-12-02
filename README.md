@@ -37,7 +37,9 @@
 **Coding agents**
 - See when Claude Code or Codex finishes a task, or needs an answer from you (Claude ✱ with a "?")
 - A small badge while agents are working; hover for how long they've been running and their task list
-- Token usage and estimated cost per model for today and the last 7 days, Codex plan limits, and a token price table
+- Token usage and estimated cost per model, a 30-day spending chart, and a forecast for today and the month
+- Hover the island for today's spending and where the month is heading
+- Codex plan limits, with a warning if you're on pace to run out before they reset, and a token price table
 - Reads the logs both tools already keep on your Mac; nothing is sent anywhere
 
 **Lock screen**
@@ -53,7 +55,8 @@
 <p align="center">
   <img src="docs/13-hover-media.png" width="260"> <img src="docs/4-sound.png" width="260"> <img src="docs/5-display.png" width="260"><br>
   <img src="docs/9-bt-connected.png" width="260"> <img src="docs/10-cal-alert.png" width="260"> <img src="docs/11-focus.png" width="260"><br>
-  <img src="docs/10-agent-hover.png" width="390"> <img src="docs/10-agent-question.png" width="390">
+  <img src="docs/10-agent-hover.png" width="390"> <img src="docs/10-agent-question.png" width="390"><br>
+  <img src="docs/10-usage-hover.png" width="390">
 </p>
 
 <p align="center">

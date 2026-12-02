@@ -48,8 +48,13 @@ enum Snapshot {
             ("10-agent-codex", { $0.activity = .agent(AgentEvent(tool: .codex, project: "referenced-chatgpt-conversation")) }),
             ("10-agent-running", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook"), AgentRun(id: "b", tool: .codex, project: "site")] }),
             ("10-agent-question", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", question: "Push it?")] }),
+            ("10-usage-hover", {
+                $0.hovering = true
+                $0.usage = Forecast(today: 6.46, pace: 14.2, paceDays: 7, monthSoFar: 21.3, monthProjected: 418)
+            }),
             ("10-agent-hover", {
                 $0.hovering = true
+                $0.usage = Forecast(today: 6.46, pace: 14.2, paceDays: 7, monthSoFar: 21.3, monthProjected: 418)
                 $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", since: Date().addingTimeInterval(-372), tasks: [
                     AgentTask(text: "Find where Claude keeps task lists", state: .done),
                     AgentTask(text: "Read running time, tasks and questions", state: .done),

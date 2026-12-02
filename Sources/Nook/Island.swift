@@ -36,7 +36,7 @@ final class IslandModel: ObservableObject {
         guard let u = usage, u.monthSoFar > 0 || u.today > 0 else { return false }
         return prefs.agentsOn && prefs.agentsUsageOnHover && hovering && !expanded && activity == .none && !showsMedia
     }
-    static let usageRowHeight: CGFloat = 26
+    static let usageRowHeight: CGFloat = 32
     var agentQuestion: AgentRun? { agentRuns.first { $0.question != nil } }
     /// Compact "agents working" state, shown only when nothing else wants the island.
     var showsAgents: Bool {
@@ -56,8 +56,8 @@ final class IslandModel: ObservableObject {
     var agentDetailHeight: CGFloat {
         var h: CGFloat = 0
         for (i, r) in detailRuns.enumerated() {
-            if i > 0 { h += 26 }                                   // that run's own header
-            h += AgentDetail.bodyLines(r) * Self.agentLine
+            if i > 0 { h += AgentDetail.headerH }                  // that run's own header
+            h += AgentDetail.bodyHeight(r)
         }
         return h + 12
     }
@@ -152,7 +152,7 @@ final class IslandModel: ObservableObject {
         }
         let usageH = showsUsageRow ? Self.usageRowHeight : 0
         if showsAgentDetail { return Geo(size: CGSize(width: max(430, nw + 2 * 125), height: nh + agentDetailHeight + usageH), top: 6, bottom: 20) }
-        if showsAgents { return Geo(size: CGSize(width: nw + 2 * 36, height: nh), top: 6, bottom: 12) }
+        if showsAgents { return Geo(size: CGSize(width: nw + 2 * (agentQuestion != nil ? 40 : agentRuns.count > 1 ? 74 : 58), height: nh), top: 6, bottom: 12) }
         if hovering && showsMedia { return Geo(size: CGSize(width: nw + 2 * 40, height: nh + 34), top: 6, bottom: 20) }
         if showsMedia { return Geo(size: CGSize(width: nw + 2 * 35, height: nh), top: 6, bottom: 12) }
         if hovering { return Geo(size: CGSize(width: max(nw + 2 * 84, usageH > 0 ? 340 : 0), height: nh + usageH), top: 6, bottom: usageH > 0 ? 18 : 13) }
@@ -301,17 +301,16 @@ struct CompactView: View {
             .padding(.leading, 12).transition(.blurFade).id(e.project + e.tool.rawValue)
         default:
             if m.showsAgentDetail, let r = m.detailRuns.first {
-                AgentHeader(run: r).padding(.leading, 12).transition(.blurFade)
+                AgentHeader(run: r).padding(.leading, 10).transition(.blurFade)
             } else if m.showsAgents {
                 Group {
                     if let q = m.agentQuestion {
-                        Image(systemName: q.tool.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(q.tool.tint)
-                            .frame(width: 16, height: 16)
+                        AgentBadge(tool: q.tool, size: 20)
                     } else {
-                        AgentSpinner(tools: m.agentRuns.map(\.tool))
+                        AgentCompactLeft(runs: m.agentRuns)
                     }
                 }
-                .padding(.leading, 12).transition(.blurFade)
+                .padding(.leading, 9).transition(.blurFade)
             } else if let e = liveEvent {
                 eventLeft(e)
             } else {
@@ -406,15 +405,12 @@ struct CompactView: View {
             if m.showsAgentDetail, let r = m.detailRuns.first {
                 AgentClock(run: r).padding(.trailing, 14).transition(.blurFade)
             } else if m.showsAgents, m.agentQuestion != nil {
-                Text("?").font(.system(size: 12, weight: .heavy)).foregroundStyle(.black)
-                    .frame(width: 18, height: 18).background(Circle().fill(Color.orange))
-                    .padding(.trailing, 10).transition(.blurFade)
+                Image(systemName: "questionmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: 20, height: 20).background(Circle().fill(Color.orange))
+                    .shadow(color: .orange.opacity(0.6), radius: 4)
+                    .padding(.trailing, 9).transition(.blurFade)
             } else if m.showsAgents {
-                Text("\(m.agentRuns.count)").font(.system(size: 12, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(.white).frame(minWidth: 18, minHeight: 18)
-                    .background(Circle().fill(Color.white.opacity(0.16)))
-                    .padding(.trailing, 10).transition(.blurFade)
-                    .contentTransition(.numericText())
+                AgentCompactRight(runs: m.agentRuns).padding(.trailing, 12).transition(.blurFade)
             } else if let e = liveEvent {
                 eventRight(e)
             } else {
@@ -1048,102 +1044,174 @@ struct AgentSpinner: View {
         let tint = tools.allSatisfy { $0 == .claude } ? AgentTool.claude.tint
             : tools.allSatisfy { $0 == .codex } ? AgentTool.codex.tint : Color.white
         Image(systemName: "asterisk").font(.system(size: 12, weight: .heavy)).foregroundStyle(tint)
+            .shadow(color: tint.opacity(0.7), radius: 4)
             .symbolEffect(.pulse, options: .repeating)
             .frame(width: 16, height: 16)
     }
 }
 
-/// "✱ Claude · Nook" — who's running and where.
+/// The tool's mark on a soft tinted tile.
+struct AgentBadge: View {
+    let tool: AgentTool
+    var size: CGFloat = 20
+    var busy = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+            .fill(tool.tint.opacity(0.18))
+            .overlay {
+                Image(systemName: tool.symbol).font(.system(size: size * 0.5, weight: .heavy)).foregroundStyle(tool.tint)
+                    .symbolEffect(.pulse, options: .repeating, isActive: busy)
+            }
+            .frame(width: size, height: size)
+    }
+}
+
+/// Compact pill while agents work: their marks on the left, the longest run's time on the right.
+struct AgentCompactLeft: View {
+    let runs: [AgentRun]
+    var body: some View {
+        let tools = AgentTool.allCases.filter { t in runs.contains { $0.tool == t } }
+        HStack(spacing: -4) {
+            ForEach(tools) { t in AgentBadge(tool: t, size: 20, busy: true) }
+        }
+    }
+}
+
+struct AgentCompactRight: View {
+    let runs: [AgentRun]
+    var body: some View {
+        HStack(spacing: 5) {
+            if let since = runs.compactMap(\.since).min() {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(AgentFormat.elapsed(since: since, now: ctx.date))
+                        .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.8))
+                }
+            }
+            if runs.count > 1 {
+                Text("\(runs.count)").font(.system(size: 10, weight: .bold)).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Color.white.opacity(0.16)))
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// "▣ Claude  Nook" — who's running and where.
 struct AgentHeader: View {
     let run: AgentRun
     var body: some View {
-        HStack(spacing: 7) {
-            if run.question != nil {
-                Image(systemName: run.tool.symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(run.tool.tint).frame(width: 16)
-            } else {
-                AgentSpinner(tools: [run.tool])
-            }
+        HStack(spacing: 8) {
+            AgentBadge(tool: run.tool, size: 20, busy: run.question == nil)
             Text(run.tool.short).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-            Text(run.project).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+            Text(run.project).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.45))
                 .lineLimit(1).truncationMode(.middle).frame(maxWidth: 150, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }
         .fixedSize(horizontal: true, vertical: false)
     }
 }
 
-/// Time since the run started, or an orange "?" while it waits on you.
+/// Time since you asked, in a small chip — or an orange "?" while it waits on you.
 struct AgentClock: View {
     let run: AgentRun
     var body: some View {
         if run.question != nil {
-            Text("?").font(.system(size: 12, weight: .heavy)).foregroundStyle(.black)
-                .frame(width: 18, height: 18).background(Circle().fill(Color.orange))
+            HStack(spacing: 4) {
+                Image(systemName: "questionmark").font(.system(size: 10, weight: .heavy))
+                Text("Needs you").font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(.black).padding(.horizontal, 8).frame(height: 20)
+            .background(Capsule().fill(Color.orange))
         } else if let since = run.since {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(AgentFormat.elapsed(since: since, now: ctx.date))
-                    .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.7))
+                    .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.75))
+                    .padding(.horizontal, 8).frame(height: 20)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
             }
         }
     }
 }
 
-/// Hover card under the header: the open question, else the task list, else what it was asked.
+/// Hover card under the header: what you asked, then the open question or the task list.
 struct AgentDetail: View {
     let runs: [AgentRun]
     static let maxTasks = 4
+    static let indent: CGFloat = 28
+    static let headerH: CGFloat = 30, titleH: CGFloat = 20, progressH: CGFloat = 14, questionH: CGFloat = 40
 
-    static func bodyLines(_ r: AgentRun) -> CGFloat {
-        if r.question != nil { return 2 }
-        if !r.tasks.isEmpty { return CGFloat(min(r.tasks.count, maxTasks) + (r.tasks.count > maxTasks ? 1 : 0)) }
-        return 1
+    static func bodyHeight(_ r: AgentRun) -> CGFloat {
+        let line = IslandModel.agentLine
+        var h: CGFloat = r.title != nil ? titleH : 0
+        if r.question != nil { h += questionH }
+        else if !r.tasks.isEmpty { h += progressH + CGFloat(min(r.tasks.count, maxTasks)) * line }
+        else if r.title == nil { h += line }
+        return h
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(runs.enumerated()), id: \.element.id) { i, r in
                 if i > 0 {
-                    HStack {
-                        AgentHeader(run: r)
-                        Spacer()
-                        AgentClock(run: r)
-                    }
-                    .frame(height: 26)
+                    HStack { AgentHeader(run: r); Spacer(); AgentClock(run: r) }
+                        .frame(height: Self.headerH, alignment: .bottom)
                 }
                 content(r)
             }
         }
-        .padding(.bottom, 12)
+        .padding(.top, 2).padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder func content(_ r: AgentRun) -> some View {
         let line = IslandModel.agentLine
+        if let t = r.title {
+            Text("“\(t)”").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1).truncationMode(.tail).padding(.leading, Self.indent).frame(height: Self.titleH, alignment: .center)
+        }
         if let q = r.question {
-            Text(q).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.9))
-                .lineLimit(2).frame(height: 2 * line, alignment: .topLeading)
-                .padding(.leading, 23)
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5).fill(Color.orange).frame(width: 3)
+                Text(q).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, Self.indent).padding(.top, 4).frame(height: Self.questionH, alignment: .topLeading)
         } else if !r.tasks.isEmpty {
-            let shown = Self.window(r.tasks)
-            ForEach(Array(shown.enumerated()), id: \.offset) { _, t in
-                HStack(spacing: 7) {
-                    Image(systemName: t.state == .done ? "checkmark.circle.fill" : t.state == .active ? "circle.dotted" : "circle")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(t.state == .done ? Color.green.opacity(0.8) : t.state == .active ? r.tool.tint : .white.opacity(0.3))
-                        .frame(width: 16)
+            let done = r.tasks.filter { $0.state == .done }.count
+            HStack(spacing: 8) {
+                GeometryReader { g in
+                    Capsule().fill(Color.white.opacity(0.1))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(r.tool.tint).frame(width: max(4, g.size.width * CGFloat(done) / CGFloat(r.tasks.count)))
+                        }
+                }
+                .frame(height: 3)
+                Text("\(done)/\(r.tasks.count)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .padding(.leading, Self.indent).frame(height: Self.progressH)
+            ForEach(Array(Self.window(r.tasks).enumerated()), id: \.offset) { _, t in
+                HStack(spacing: 8) {
+                    Group {
+                        switch t.state {
+                        case .done: Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.black)
+                                .frame(width: 13, height: 13).background(Circle().fill(Color.green.opacity(0.85)))
+                        case .active: Circle().fill(r.tool.tint).frame(width: 7, height: 7)
+                                .shadow(color: r.tool.tint, radius: 3)
+                                .frame(width: 13, height: 13).background(Circle().stroke(r.tool.tint.opacity(0.5), lineWidth: 1.5))
+                        case .pending: Circle().stroke(Color.white.opacity(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
+                        }
+                    }
+                    .frame(width: 20)
                     Text(t.text).font(.system(size: 12, weight: t.state == .active ? .semibold : .regular))
-                        .foregroundStyle(.white.opacity(t.state == .done ? 0.4 : t.state == .active ? 0.95 : 0.6))
-                        .strikethrough(t.state == .done, color: .white.opacity(0.3))
+                        .foregroundStyle(.white.opacity(t.state == .done ? 0.4 : t.state == .active ? 1 : 0.6))
                         .lineLimit(1).truncationMode(.tail)
                 }
-                .frame(height: line)
+                .padding(.leading, 4).frame(height: line)
             }
-            if r.tasks.count > Self.maxTasks {
-                Text("\(r.tasks.filter { $0.state == .done }.count) of \(r.tasks.count) done")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).padding(.leading, 23).frame(height: line)
-            }
-        } else {
-            Text(r.title ?? "Working…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
-                .lineLimit(1).truncationMode(.tail).padding(.leading, 23).frame(height: line)
+        } else if r.title == nil {
+            Text("Working…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                .padding(.leading, Self.indent).frame(height: line)
         }
     }
 
@@ -1156,19 +1224,23 @@ struct AgentDetail: View {
     }
 }
 
-/// "$6.46 today · ≈ $180 this month" — AI spending at a glance.
+/// "$6.46 today · ≈ $418 this month" — AI spending at a glance.
 struct UsageRow: View {
     let f: Forecast
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "chart.bar.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
-                .frame(width: 16)
-            Text(AgentFormat.cost(f.today)).foregroundStyle(.white.opacity(0.9))
-            Text("today").foregroundStyle(.white.opacity(0.45))
-            Spacer(minLength: 8)
-            Text("≈ \(AgentFormat.cost(f.monthProjected))").foregroundStyle(.white.opacity(0.9))
-            Text("this month").foregroundStyle(.white.opacity(0.45))
+        VStack(spacing: 0) {
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            HStack(spacing: 6) {
+                Image(systemName: "chart.bar.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+                    .frame(width: 20)
+                Text(AgentFormat.cost(f.today)).foregroundStyle(.white.opacity(0.9))
+                Text("today").foregroundStyle(.white.opacity(0.4))
+                Spacer(minLength: 8)
+                Text("≈ \(AgentFormat.cost(f.monthProjected))").foregroundStyle(.white.opacity(0.9))
+                Text("this month").foregroundStyle(.white.opacity(0.4))
+            }
+            .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+            .frame(maxHeight: .infinity)
         }
-        .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
     }
 }

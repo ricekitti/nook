@@ -210,7 +210,10 @@ final class Scanner: @unchecked Sendable {
     private var claudeStatus: [String: String] = [:]
     private var claudeAsked: [String: String] = [:]
     // Claude transcripts, by session id: the task list and questions still waiting for an answer.
-    private struct ClaudeFile { var tasks: [AgentTask] = []; var pending: [String: String] = [:]; var seen = Set<String>() }
+    private struct ClaudeFile {
+        var tasks: [AgentTask] = [], pending: [String: String] = [:], seen = Set<String>()
+        var prompt: String?, promptAt: Date?     // what you last asked, and when
+    }
     private var claudeFiles: [String: ClaudeFile] = [:]
 
     private let iso: ISO8601DateFormatter = {
@@ -314,8 +317,10 @@ final class Scanner: @unchecked Sendable {
                     let assistant = line.contains("\"assistant\"")
                     let tooly = assistant && (line.contains("update_plan") || line.contains("TodoWrite") || line.contains("AskUserQuestion"))
                     let answer = !cf.pending.isEmpty && line.contains("\"tool_use_id\"")
-                    guard tooly || answer || (assistant && line.contains("\"usage\"")), let o = json(line) else { continue }
+                    let prompt = !assistant && line.contains("\"type\":\"user\"") && !line.contains("\"tool_use_id\"")
+                    guard tooly || answer || prompt || (assistant && line.contains("\"usage\"")), let o = json(line) else { continue }
                     if tooly || answer { track(o, &cf) }
+                    if prompt { trackPrompt(o, &cf); continue }
                     guard (o["type"] as? String) == "assistant",
                           let msg = o["message"] as? [String: Any], let u = msg["usage"] as? [String: Any],
                           let model = msg["model"] as? String, model.hasPrefix("claude") else { continue }
@@ -344,6 +349,18 @@ final class Scanner: @unchecked Sendable {
             }
         }
         if seenClaude.count > 200_000 { seenClaude.removeAll() }
+    }
+
+    /// Remembers the latest thing you typed (not tool results, commands or reminders).
+    private func trackPrompt(_ o: [String: Any], _ cf: inout ClaudeFile) {
+        guard o["type"] as? String == "user", o["isMeta"] as? Bool != true, o["isSidechain"] as? Bool != true,
+              let msg = o["message"] as? [String: Any] else { return }
+        let text: String? = (msg["content"] as? String)
+            ?? (msg["content"] as? [[String: Any]])?.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                .first { !$0.hasPrefix("<") }
+        guard let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, !t.hasPrefix("<") else { return }
+        cf.prompt = t.split(separator: "\n").first.map(String.init)
+        cf.promptAt = (o["timestamp"] as? String).flatMap(iso.date(from:))
     }
 
     /// Follows task-list updates and open questions in a Claude transcript entry.
@@ -415,8 +432,8 @@ final class Scanner: @unchecked Sendable {
             if status == "busy" || question != nil {
                 let ms = (o["statusUpdatedAt"] as? NSNumber)?.doubleValue
                 let tasks = cf?.tasks ?? []
-                r.runs.append(AgentRun(id: sid, tool: .claude, project: project, title: o["name"] as? String,
-                                       since: ms.map { Date(timeIntervalSince1970: $0 / 1000) },
+                r.runs.append(AgentRun(id: sid, tool: .claude, project: project, title: cf?.prompt ?? o["name"] as? String,
+                                       since: cf?.promptAt ?? ms.map { Date(timeIntervalSince1970: $0 / 1000) },
                                        tasks: tasks.contains { $0.state != .done } ? tasks : [], question: question))
             }
         }

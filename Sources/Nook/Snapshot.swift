@@ -46,7 +46,8 @@ enum Snapshot {
             ("9-bt-connected", { $0.activity = .bluetooth(BTEvent(name: "AirPods Pro", symbol: "airpodspro", connected: true, battery: 84, isAudio: true)) }),
             ("10-agent-claude", { $0.activity = .agent(AgentEvent(tool: .claude, project: "Nook")) }),
             ("10-agent-codex", { $0.activity = .agent(AgentEvent(tool: .codex, project: "referenced-chatgpt-conversation")) }),
-            ("10-agent-running", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook"), AgentRun(id: "b", tool: .codex, project: "site")] }),
+            ("10-agent-running", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", since: Date().addingTimeInterval(-372)), AgentRun(id: "b", tool: .codex, project: "site", since: Date().addingTimeInterval(-95))] }),
+            ("10-agent-running-one", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", since: Date().addingTimeInterval(-372))] }),
             ("10-agent-question", { $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", question: "Push it?")] }),
             ("10-usage-hover", {
                 $0.hovering = true
@@ -55,7 +56,7 @@ enum Snapshot {
             ("10-agent-hover", {
                 $0.hovering = true
                 $0.usage = Forecast(today: 6.46, pace: 14.2, paceDays: 7, monthSoFar: 21.3, monthProjected: 418)
-                $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", since: Date().addingTimeInterval(-372), tasks: [
+                $0.agentRuns = [AgentRun(id: "a", tool: .claude, project: "Nook", title: "Show how long agents run and their task list", since: Date().addingTimeInterval(-372), tasks: [
                     AgentTask(text: "Find where Claude keeps task lists", state: .done),
                     AgentTask(text: "Read running time, tasks and questions", state: .done),
                     AgentTask(text: "Show agent details on hover", state: .active),
@@ -88,7 +89,7 @@ enum Snapshot {
         ]
         for (name, setup) in states {
             let m = IslandModel(); m.notch = notch; setup(m)
-            let v = IslandView(m: m).frame(width: 520, height: 170)
+            let v = IslandView(m: m).frame(width: 520, height: 200)
                 .background(alignment: .top) {
                     ZStack(alignment: .top) {
                         LinearGradient(colors: [Color(red: 0.42, green: 0.48, blue: 0.62), Color(red: 0.62, green: 0.55, blue: 0.6)], startPoint: .top, endPoint: .bottom)
@@ -96,7 +97,7 @@ enum Snapshot {
                         Capsule().fill(Color(white: 0.08)).frame(width: notch.width - 14, height: 20).padding(.top, 10) // camera
                     }
                 }
-            render(v, size: NSSize(width: 520, height: 170), to: "\(dir)/\(name).png")
+            render(v, size: NSSize(width: 520, height: 200), to: "\(dir)/\(name).png")
         }
         AgentSource.shared.scanNow()
         for (pg, h) in [(Page.general, 1500.0), (.battery, 620), (.connectivity, 900), (.focus, 900), (.display, 720), (.sound, 820),

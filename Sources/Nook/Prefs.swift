@@ -33,7 +33,6 @@ final class Prefs: ObservableObject {
     @Published var notchWidthOffset: Double = 0
     @Published var notchHeightOffset: Double = 0
     @Published var islandGap: Double = 5
-    // Menu Bar
     // Battery
     @Published var batteryOn: Bool = true
     @Published var batteryDuration: Double = 3

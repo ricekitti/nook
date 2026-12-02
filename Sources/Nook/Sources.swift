@@ -205,44 +205,43 @@ final class VolumeSource {
     private var blocks: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
 
     func start() {
-        rebind(Self.defaultDevice())
+        rebind(Audio.device())
         // follow the output when it changes (headphones, AirPods, a display's speakers...)
         var da = Self.addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &da, DispatchQueue.main) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.rebind(Self.defaultDevice()) }
+            MainActor.assumeIsolated { self?.rebind(Audio.device()) }
         }
         // ignore the initial settle
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.ready = true }
     }
 
-    private static func defaultDevice() -> AudioObjectID {
-        var a = addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal)
-        var d = AudioObjectID(0); var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &d)
-        return d
+    /// Show the popup now (used by the volume keys, so it appears even at 0% or 100%).
+    /// Outputs with no software volume (many HDMI/DisplayPort displays, some USB devices) have
+    /// nothing to show, so no popup appears for them.
+    func show() {
+        guard ready, let (v, m) = current() else { return }
+        last = (v, m)
+        onChange?(v, m)
     }
 
-    /// Show the popup now (used by the volume keys, so it appears even at 0% or 100%).
-    func show() { if ready { let (v, m) = current(); last = (v, m); onChange?(v, m) } }
-
-    func current() -> (Float, Bool) {
+    /// The output's level and mute state, or nil when its volume can't be read.
+    func current() -> (Float, Bool)? {
         var v = Float32(0); var size = UInt32(MemoryLayout<Float32>.size)
         var a = Self.addr(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
-        AudioObjectGetPropertyData(device, &a, 0, nil, &size, &v)
+        guard AudioObjectHasProperty(device, &a),
+              AudioObjectGetPropertyData(device, &a, 0, nil, &size, &v) == noErr else { return nil }
         var m = UInt32(0); size = UInt32(MemoryLayout<UInt32>.size)
         var am = Self.addr(kAudioDevicePropertyMute)
-        AudioObjectGetPropertyData(device, &am, 0, nil, &size, &m)
+        if AudioObjectGetPropertyData(device, &am, 0, nil, &size, &m) != noErr { m = 0 }
         return (v, m != 0)
     }
 
     /// SF Symbol for the current output device (AirPods, headphones, speakers).
     func deviceSymbol(level v: Float, muted: Bool) -> String {
-        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var dev = AudioObjectID(0); var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &dev)
+        let dev = Audio.device()
         if dev != device { rebind(dev) }
         var na = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var name: Unmanaged<CFString>?; size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var name: Unmanaged<CFString>?; var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         AudioObjectGetPropertyData(dev, &na, 0, nil, &size, &name)
         let n = (name?.takeRetainedValue() as String? ?? "").lowercased()
         if muted || v == 0 { return "speaker.slash.fill" }
@@ -278,11 +277,13 @@ final class VolumeSource {
 
     /// Only a real change in level or mute shows the popup. macOS and Bluetooth headphones
     /// re-announce the same volume when playback starts, a device wakes or the output switches.
+    /// `last` is the level last shown (or settled on), so a slow drag made of many tiny steps
+    /// still adds up to a change that shows the popup.
     private func fire() {
-        let (v, m) = current()
-        defer { last = (v, m) }
-        guard ready, Date() > quietUntil, let (lv, lm) = last else { return }
+        guard let (v, m) = current() else { return }
+        guard ready, Date() > quietUntil, let (lv, lm) = last else { last = (v, m); return }
         guard abs(v - lv) > 0.004 || m != lm else { return }
+        last = (v, m)
         onChange?(v, m)
     }
 }

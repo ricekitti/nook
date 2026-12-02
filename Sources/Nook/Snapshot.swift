@@ -75,7 +75,7 @@ enum Snapshot {
                 }
             render(v, size: NSSize(width: 520, height: 170), to: "\(dir)/\(name).png")
         }
-        for (pg, h) in [(Page.menuBar, 760.0), (Page.general, 1500.0), (.battery, 620), (.connectivity, 900), (.focus, 900), (.display, 720), (.sound, 820),
+        for (pg, h) in [(Page.general, 1500.0), (.battery, 620), (.connectivity, 900), (.focus, 900), (.display, 720), (.sound, 820),
                         (.nowPlaying, 1350), (.calendar, 1350), (.lockScreen, 1450)] {
             render(SettingsView(screenName: s.localizedName, accessibility: { false }, start: pg), size: NSSize(width: 660, height: h), to: "\(dir)/p-\(pg.rawValue).png")
         }

@@ -273,11 +273,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func wirePrefs() {
         prefs.$calHideAllDay.dropFirst().sink { _ in DispatchQueue.main.async { CalendarSource.shared.reload() } }.store(in: &bag)
-        // menu bar manager follows its settings
-        for pub in [prefs.$mbOn, prefs.$mbHotkey] {
-            pub.dropFirst().sink { _ in DispatchQueue.main.async { MenuBarManager.shared.apply() } }.store(in: &bag)
-        }
-        MenuBarManager.shared.apply()
         prefs.$liveWaveform.sink { v in LiveAudio.shared.setEnabled(v) }.store(in: &bag)
         prefs.$hideFromCapture.sink { [weak self] v in self?.panel.sharingType = v ? .none : .readOnly }.store(in: &bag)
         prefs.$forceSimulatedNotch.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.position() } }.store(in: &bag)
@@ -338,7 +333,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         frame += 1
         if frame % 30 == 0 { model.battery = battery.level; model.charging = battery.charging; checkFullscreen(); refreshMediaVisibility(); CalendarSource.shared.checkAlerts() }
         if frame % 60 == 0 { hourlyChime() }
-        if frame % 3 == 0 { MenuBarManager.shared.tick() }
         if prefs.naturalMovement {
             let target: CGFloat = model.hovering ? max(-6, min(6, (NSEvent.mouseLocation.x - screen.frame.midX) * 0.04)) : 0
             if abs(target - model.nudge) > 0.2 { model.nudge += (target - model.nudge) * 0.2 }
@@ -443,12 +437,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Nook", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
-        // the capsule's click is handled by the menu bar manager (left: reveal hidden icons, right: this menu)
-        MenuBarManager.shared.nookMenu = menu
+        status.menu = menu
         // an earlier version switched this icon off and macOS remembers that, so always switch it on
         status.isVisible = true
-        // Nook's capsule is also the anchor for menu bar hiding: icons left of it get hidden
-        MenuBarManager.shared.anchor = status
     }
 }
 

@@ -34,17 +34,6 @@ final class Prefs: ObservableObject {
     @Published var notchHeightOffset: Double = 0
     @Published var islandGap: Double = 5
     // Menu Bar
-    @Published var mbOn: Bool = false
-    @Published var mbShowOnHover: Bool = false
-    @Published var mbHoverDelay: Double = 0.3
-    @Published var mbShowOnClick: Bool = true
-    @Published var mbShowOnScroll: Bool = false
-    @Published var mbAutoRehide: Bool = true
-    @Published var mbRehideDelay: Double = 15
-    @Published var mbAlwaysHidden: Bool = false
-    @Published var mbShowDividers: Bool = true
-    @Published var mbHotkey: Bool = true
-    @Published var mbHiddenKeys: [String] = []
     // Battery
     @Published var batteryOn: Bool = true
     @Published var batteryDuration: Double = 3
@@ -156,8 +145,6 @@ final class Prefs: ObservableObject {
         ("progressiveBlur", \.progressiveBlur),
         ("haptics", \.haptics),
         ("allowExpand", \.allowExpand),
-        ("mbOn", \.mbOn), ("mbShowOnHover", \.mbShowOnHover), ("mbShowOnClick", \.mbShowOnClick), ("mbShowOnScroll", \.mbShowOnScroll),
-        ("mbAutoRehide", \.mbAutoRehide), ("mbAlwaysHidden", \.mbAlwaysHidden), ("mbShowDividers", \.mbShowDividers), ("mbHotkey", \.mbHotkey),
         ("expandOnHover", \.expandOnHover),
         ("naturalMovement", \.naturalMovement),
         ("swipeToggleOpen", \.swipeToggleOpen),
@@ -233,7 +220,7 @@ final class Prefs: ObservableObject {
         ("hoverDelay", \.hoverDelay),
         ("notchWidthOffset", \.notchWidthOffset),
         ("notchHeightOffset", \.notchHeightOffset),
-        ("islandGap", \.islandGap), ("mbHoverDelay", \.mbHoverDelay), ("mbRehideDelay", \.mbRehideDelay),
+        ("islandGap", \.islandGap),
         ("batteryDuration", \.batteryDuration),
         ("lowBatteryThreshold", \.lowBatteryThreshold),
         ("btDuration", \.btDuration),
@@ -262,8 +249,7 @@ final class Prefs: ObservableObject {
         ("lwStyle", \.lwStyle)]
     private static let lists: [(String, ReferenceWritableKeyPath<Prefs, [String]>)] = [
         ("mediaSources", \.mediaSources),
-        ("calDisabled", \.calDisabled),
-        ("mbHiddenKeys", \.mbHiddenKeys)]
+        ("calDisabled", \.calDisabled)]
     private static let maps: [(String, ReferenceWritableKeyPath<Prefs, [String:Int]>)] = [
         ("calWhere", \.calWhere)]
 

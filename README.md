@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A free, open-source alternative to Alcove.</b><br>
-  Turns your MacBook's notch into a floating Dynamic Island: music, volume and brightness, battery, AirPods, Focus, calendar, lock screen widgets and menu bar icon hiding.
+  Turns your MacBook's notch into a floating Dynamic Island: music, volume and brightness, battery, AirPods, Focus, calendar and lock screen widgets.
 </p>
 
 <p align="center">
@@ -37,12 +37,6 @@
 **Lock screen**
 - Lock icon in the island while locked, with an unlock animation and optional sounds
 - Widgets below the clock: battery, AirPods, Focus, next event and a Now Playing card with controls and volume, in Glass or Clear style
-
-**Menu bar**
-- Pick which app icons to hide in Settings → Menu Bar
-- Left-click Nook's icon (or press ⌥⌘B) to show or hide them; they come back in line up to the island
-- Optional: show them by hovering, clicking or scrolling in the empty menu bar, with automatic rehide that waits while you use their menus
-- Right-click Nook's icon for Settings
 
 **And more**
 - Floating Dynamic Island or classic notch style, with an adjustable top offset
@@ -86,7 +80,7 @@ Nook asks only for what each feature needs. You can see and change them under **
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Taking over the volume and brightness keys so Nook replaces the macOS overlays, and moving menu bar icons |
+| Accessibility | Taking over the volume and brightness keys so Nook replaces the macOS overlays |
 | Automation (Spotify, Music) | Reading the current song and controlling playback |
 | System Audio Recording | The live waveform (only the music app's audio is used) |
 | Calendars | Upcoming events |
@@ -95,6 +89,5 @@ Nook asks only for what each feature needs. You can see and change them under **
 
 ## Notes
 
-- Some features use private macOS APIs (display brightness, drawing above the menu bar and lock screen, menu bar icon positions), as every notch app does. They work on current macOS releases but could change in a future update.
-- Menu bar hiding works by moving the chosen icons out of the space beside the notch, so macOS shows its own « button while they're hidden.
+- Some features use private macOS APIs (display brightness, drawing above the menu bar and lock screen), as every notch app does. They work on current macOS releases but could change in a future update.
 - Not affiliated with Alcove or Apple.

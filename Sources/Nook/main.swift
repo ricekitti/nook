@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     var monitors: [Any] = []
     var bag: [AnyCancellable] = []
-    let panelSize = NSSize(width: 760, height: 260)
+    let panelSize = NSSize(width: 760, height: 520)   // room for the tallest hover card (3 agents + spending)
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)

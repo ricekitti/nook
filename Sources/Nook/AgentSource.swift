@@ -520,13 +520,12 @@ final class Scanner: @unchecked Sendable {
             }
             // A run that stopped writing for 15 minutes is treated as gone (crashed or closed).
             if st.busy && Date().timeIntervalSince(modified(path)) > 900 { st.busy = false }
-            if st.busy {
+            // Auto-review threads run beside your task: don't count them as runs of their own.
+            if st.busy && !st.model.contains("review") {
                 busy += 1
-                if !st.model.contains("review") {
-                    r.runs.append(AgentRun(id: path, tool: .codex, project: st.cwd.isEmpty ? "Codex" : (st.cwd as NSString).lastPathComponent,
-                                           title: st.title, since: st.since,
-                                           tasks: st.tasks.contains { $0.state != .done } ? st.tasks : []))
-                }
+                r.runs.append(AgentRun(id: path, tool: .codex, project: st.cwd.isEmpty ? "Codex" : (st.cwd as NSString).lastPathComponent,
+                                       title: st.title, since: st.since,
+                                       tasks: st.tasks.contains { $0.state != .done } ? st.tasks : []))
             }
             codex[path] = st
         }

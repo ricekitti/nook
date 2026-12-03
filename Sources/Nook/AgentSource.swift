@@ -361,6 +361,7 @@ final class Scanner: @unchecked Sendable {
         guard let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, !t.hasPrefix("<") else { return }
         cf.prompt = t.split(separator: "\n").first.map(String.init)
         cf.promptAt = (o["timestamp"] as? String).flatMap(iso.date(from:))
+        cf.tasks = []          // a new request starts a new list; the old one doesn't carry over
     }
 
     /// Follows task-list updates and open questions in a Claude transcript entry.
@@ -428,6 +429,10 @@ final class Scanner: @unchecked Sendable {
                 r.finished.append(AgentEvent(tool: .claude, project: project, needsInput: true))
             } else if primed, question == nil, claudeStatus[f] == "busy", status != "busy" {
                 r.finished.append(AgentEvent(tool: .claude, project: project))
+            }
+            if status != "busy", claudeStatus[f] == "busy", var c = claudeFiles[sid] {
+                for i in c.tasks.indices { c.tasks[i].state = .done }
+                claudeFiles[sid] = c
             }
             if status == "busy" || question != nil {
                 let ms = (o["statusUpdatedAt"] as? NSNumber)?.doubleValue
